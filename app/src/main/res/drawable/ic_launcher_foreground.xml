@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Open book glyph, champagne gold on midnight. -->
+    <path
+        android:fillColor="#D9B36C"
+        android:pathData="M54,38 C48,34 40,33 32,34 L32,72 C40,71 48,72 54,76 Z" />
+    <path
+        android:fillColor="#E8C98A"
+        android:pathData="M54,38 C60,34 68,33 76,34 L76,72 C68,71 60,72 54,76 Z" />
+    <path
+        android:fillColor="#0B0D14"
+        android:pathData="M54,38 L54,76 L55.5,76 L55.5,38 Z" />
+</vector>

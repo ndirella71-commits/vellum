@@ -1,0 +1,82 @@
+package com.vellum.reader.data.provider
+
+import com.vellum.reader.core.util.TimeProvider
+import com.vellum.reader.data.local.dao.AuthorDao
+import com.vellum.reader.data.local.dao.BookDao
+import com.vellum.reader.data.local.dao.SearchHistoryDao
+import com.vellum.reader.data.local.entity.SearchHistoryEntity
+import com.vellum.reader.domain.model.Book
+import com.vellum.reader.domain.model.SearchHistoryEntry
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+/** Aggregates every registered provider, caches results locally, never loads a whole catalogue. */
+interface BookSearchRepository {
+    suspend fun search(
+        query: String,
+        providerIds: List<String> = emptyList(),
+        page: Int = 1,
+        limit: Int = 25,
+    ): List<Book>
+
+    suspend fun searchLocal(query: String, limit: Int = 25, offset: Int = 0): List<Book>
+
+    suspend fun recordSearch(query: String)
+
+    fun observeSearchHistory(limit: Int = 20): Flow<List<SearchHistoryEntry>>
+}
+
+class DefaultBookSearchRepository(
+    private val registry: ProviderRegistry,
+    private val bookDao: BookDao,
+    private val authorDao: AuthorDao,
+    private val searchHistoryDao: SearchHistoryDao,
+    private val clock: TimeProvider = TimeProvider.System,
+) : BookSearchRepository {
+
+    override suspend fun search(
+        query: String,
+        providerIds: List<String>,
+        page: Int,
+        limit: Int,
+    ): List<Book> {
+        val providers = if (providerIds.isEmpty()) {
+            registry.all()
+        } else {
+            providerIds.mapNotNull(registry::get)
+        }
+        val results = mutableListOf<Book>()
+        for (provider in providers) {
+            val books = runCatching { provider.search(query = query, page = page, limit = limit) }
+                .getOrElse { emptyList() }
+            results += books
+            cache(books)
+        }
+        return results
+    }
+
+    override suspend fun searchLocal(query: String, limit: Int, offset: Int): List<Book> =
+        bookDao.searchLocal(query, limit, offset).map { entity ->
+            entity.toDomain(authorDao.getForBook(entity.id).map { it.name })
+        }
+
+    override suspend fun recordSearch(query: String) {
+        val trimmed = query.trim()
+        if (trimmed.isNotEmpty()) {
+            searchHistoryDao.insert(SearchHistoryEntity(query = trimmed, searchedAt = clock.nowMs()))
+        }
+    }
+
+    override fun observeSearchHistory(limit: Int): Flow<List<SearchHistoryEntry>> =
+        searchHistoryDao.observeRecent(limit).map { rows ->
+            rows.map { SearchHistoryEntry(id = it.id, query = it.query, searchedAt = it.searchedAt) }
+        }
+
+    private suspend fun cache(books: List<Book>) {
+        if (books.isEmpty()) return
+        val now = clock.nowMs()
+        bookDao.upsertAll(books.map { it.toEntity(now) })
+        authorDao.upsertAll(books.flatMap { it.toAuthorEntities() })
+        authorDao.upsertCrossRefs(books.flatMap { it.toAuthorRefs() })
+    }
+}
