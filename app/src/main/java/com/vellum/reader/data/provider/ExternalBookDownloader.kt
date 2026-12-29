@@ -54,7 +54,7 @@ class ExternalBookDownloader(
         stream(book, providerId, urls, headers, quickRead = true, onProgress = onProgress)
     }
 
-    private fun stream(
+    private suspend fun stream(
         book: Book,
         providerId: String,
         urls: List<Pair<String, String>>,

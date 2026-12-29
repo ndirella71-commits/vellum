@@ -40,8 +40,7 @@ class GutenbergSearch(
                 .readTimeout(timeoutMs, TimeUnit.MILLISECONDS)
                 .build()
             client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return null
-                response.body?.string()
+                if (response.isSuccessful) response.body?.string() else null
             }
         }.getOrNull() ?: return@withContext emptyList()
         val doc = Jsoup.parse(body)
