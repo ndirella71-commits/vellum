@@ -115,7 +115,7 @@ class ZlibProvider(
         if (response.isServerError) throw ZlibNetworkException("Z-Library server error ${response.code}")
         if (!response.isSuccessful) throw ZlibProtocolException("Z-Library search returned HTTP ${response.code}")
         activeSession?.let { touchValidated(it) }
-        parseBooks(response.body)
+        return parseBooks(response.body)
     }
 
     override suspend fun details(id: String, hash: String?): BookDetails {
