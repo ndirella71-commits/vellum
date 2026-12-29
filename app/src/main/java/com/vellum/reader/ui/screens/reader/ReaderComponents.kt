@@ -101,7 +101,7 @@ fun PaperTextureOverlay(
                 PaperTexture.None -> 0
             }
             val shade = if (random.nextBoolean()) 255 else 0
-            pixels[index] = Color.argb(alpha, shade, shade, shade)
+            pixels[index] = android.graphics.Color.argb(alpha, shade, shade, shade)
         }
         bitmap.setPixels(pixels, 0, size, 0, 0, size, size)
         ShaderBrush(ImageShader(bitmap.asImageBitmap(), TileMode.Repeated, TileMode.Repeated))

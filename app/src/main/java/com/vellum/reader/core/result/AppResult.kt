@@ -7,13 +7,15 @@ sealed interface AppResult<out T> {
 }
 
 sealed interface AppError {
-    data class Network(val message: String) : AppError
-    data class Auth(val message: String) : AppError
-    data class Quota(val message: String) : AppError
-    data class NotFound(val message: String) : AppError
-    data class Storage(val message: String) : AppError
-    data class Unsupported(val message: String) : AppError
-    data class Unknown(val message: String) : AppError
+    val message: String
+
+    data class Network(override val message: String) : AppError
+    data class Auth(override val message: String) : AppError
+    data class Quota(override val message: String) : AppError
+    data class NotFound(override val message: String) : AppError
+    data class Storage(override val message: String) : AppError
+    data class Unsupported(override val message: String) : AppError
+    data class Unknown(override val message: String) : AppError
 }
 
 inline fun <T, R> AppResult<T>.map(transform: (T) -> R): AppResult<R> = when (this) {
