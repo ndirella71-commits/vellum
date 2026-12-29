@@ -21,7 +21,6 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.vellum.reader.di.AppContainer
-import com.vellum.reader.domain.model.SummaryLinks
 import com.vellum.reader.ui.components.VellumBackground
 import com.vellum.reader.ui.screens.book.BookDetailScreen
 import com.vellum.reader.ui.screens.collection.CollectionDetailScreen
@@ -59,13 +58,8 @@ fun VellumApp(container: AppContainer) {
         navController.navigate("web_reader?url=${Uri.encode(url)}&title=${Uri.encode(title)}")
     }
 
-    fun openSummaryBook(summary: com.vellum.reader.domain.model.Summary) {
-        val url = SummaryLinks.readUrl(summary.id)
-        if (url != null) {
-            openWebReader(url, summary.title)
-        } else {
-            navController.navigate("search?query=${Uri.encode(summary.title)}")
-        }
+    fun openReader(bookId: String) {
+        navController.navigate("reader/${Uri.encode(bookId)}")
     }
 
     VellumBackground {
@@ -137,7 +131,8 @@ fun VellumApp(container: AppContainer) {
                         onOpenSummary = ::openSummary,
                         onOpenDiscover = { navController.navigateToTab(VellumDestination.Discover) },
                         onSearchAuthor = { navController.navigate("search?query=${Uri.encode(it)}") },
-                        onReadFullBook = ::openSummaryBook,
+                        onOpenReader = ::openReader,
+                        onOpenWebReader = ::openWebReader,
                     )
                 }
                 composable(VellumDestination.Profile.route) {
@@ -181,7 +176,8 @@ fun VellumApp(container: AppContainer) {
                         container = container,
                         summaryId = summaryId,
                         onBack = { navController.popBackStack() },
-                        onReadFullBook = ::openSummaryBook,
+                        onOpenReader = ::openReader,
+                        onOpenWebReader = ::openWebReader,
                     )
                 }
                 composable(

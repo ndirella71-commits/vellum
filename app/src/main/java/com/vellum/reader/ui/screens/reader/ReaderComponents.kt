@@ -52,11 +52,11 @@ data class ReaderPalette(
 
 fun ReaderTheme.palette(): ReaderPalette = when (this) {
     ReaderTheme.Ink -> ReaderPalette(
-        background = Color(0xFF0B0E17),
+        background = Color(0xFF050B16),
         text = Color(0xFFE8E2D6),
         muted = Color(0xFF8A8F9C),
         surface = Color(0xFF12141C),
-        accent = Color(0xFFD9B36C),
+        accent = Color(0xFFF0B04F),
     )
     ReaderTheme.Paper -> ReaderPalette(
         background = Color(0xFFF4EFE4),

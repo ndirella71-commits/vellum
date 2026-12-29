@@ -33,6 +33,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,6 +49,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.vellum.reader.di.AppContainer
+import com.vellum.reader.domain.model.SummaryLinks
 import com.vellum.reader.ui.components.BookCover
 import com.vellum.reader.ui.components.GlassCard
 import com.vellum.reader.ui.components.GoldButton
@@ -53,13 +58,15 @@ import com.vellum.reader.ui.theme.PlayfairFamily
 import com.vellum.reader.ui.theme.VellumColors
 import com.vellum.reader.ui.theme.VellumShapes
 import com.vellum.reader.ui.theme.VellumSpacing
+import kotlinx.coroutines.launch
 
 @Composable
 fun SummaryReaderScreen(
     container: AppContainer,
     summaryId: String,
     onBack: () -> Unit,
-    onReadFullBook: (com.vellum.reader.domain.model.Summary) -> Unit,
+    onOpenReader: (String) -> Unit,
+    onOpenWebReader: (String, String) -> Unit,
 ) {
     val viewModel: SummaryReaderViewModel = viewModel(
         key = "summary-$summaryId",
@@ -75,6 +82,8 @@ fun SummaryReaderScreen(
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var preparing by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -274,8 +283,29 @@ fun SummaryReaderScreen(
                 }
                 Spacer(Modifier.height(14.dp))
                 GoldButton(
-                    text = "Read Full Book",
-                    onClick = { onReadFullBook(summary) },
+                    text = if (preparing) "Preparing…" else "Read Full Book",
+                    onClick = {
+                        if (preparing) return@GoldButton
+                        preparing = true
+                        scope.launch {
+                            val result = runCatching {
+                                container.gutenbergDownloader.download(
+                                    summaryId = summary.id,
+                                    title = summary.title,
+                                    author = summary.author,
+                                    coverUrl = summary.coverUrl,
+                                )
+                            }
+                            preparing = false
+                            result.onSuccess { bookId -> onOpenReader(bookId) }
+                                .onFailure {
+                                    SummaryLinks.readUrl(summary.id)?.let { url ->
+                                        onOpenWebReader(url, summary.title)
+                                    }
+                                }
+                        }
+                    },
+                    enabled = !preparing,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }

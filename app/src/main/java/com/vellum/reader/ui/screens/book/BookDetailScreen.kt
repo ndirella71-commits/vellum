@@ -81,8 +81,8 @@ fun BookDetailScreen(
                     libraryRepository = container.libraryRepository,
                     metadataRepository = container.bookMetadataRepository,
                     zlibProvider = container.zlibProvider,
-                    zlibDownloadManager = container.zlibDownloadManager,
                     zlibSessionManager = container.zlibSessionManager,
+                    contentService = container.bookContentService,
                 )
             }
         },
@@ -290,6 +290,14 @@ fun BookDetailScreen(
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Spacer(Modifier.height(10.dp))
+                    } else if (session != null && !session.isExpired) {
+                        GoldButton(
+                            text = if (state.downloading) "Preparing…" else "Download & Read",
+                            onClick = { viewModel.openOrDownload { onOpenReader(it) } },
+                            enabled = !state.downloading,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Spacer(Modifier.height(10.dp))
                     }
                     val sha256 = book.sha256
                     if (session == null || session.isExpired) {
@@ -300,8 +308,8 @@ fun BookDetailScreen(
                         )
                         Spacer(Modifier.height(10.dp))
                     } else {
-                        GoldButton(
-                            text = "Read online · zero quota",
+                        GhostButton(
+                            text = "Online reader · zero quota",
                             onClick = {
                                 if (sha256.isNullOrBlank()) {
                                     viewModel.showMessage("This record has no reader hash.")
@@ -313,13 +321,6 @@ fun BookDetailScreen(
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Spacer(Modifier.height(10.dp))
-                        GhostButton(
-                            text = if (state.downloading) "Downloading…" else "Download to device",
-                            onClick = viewModel::download,
-                            enabled = !state.downloading,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Spacer(Modifier.height(10.dp))
                     }
                 } else if (state.localFile != null) {
                     GoldButton(
@@ -328,23 +329,24 @@ fun BookDetailScreen(
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(10.dp))
+                } else if (book.source != "local") {
+                    GoldButton(
+                        text = if (state.downloading) "Preparing…" else "Download & Read",
+                        onClick = { viewModel.openOrDownload { onOpenReader(it) } },
+                        enabled = !state.downloading,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(10.dp))
                 }
 
                 val readUrl = state.details?.book?.readUrl ?: book.readUrl
                 if (book.source != "zlib" && book.source != "local" && !readUrl.isNullOrBlank()) {
-                    GoldButton(
-                        text = "Read in Vellum",
+                    GhostButton(
+                        text = "Open web preview",
                         onClick = { onOpenWebReader(readUrl, book.title) },
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(10.dp))
-                } else if (book.source != "zlib" && book.source != "local") {
-                    Text(
-                        text = "No in-app preview is available for this edition.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = VellumColors.Slate,
-                        modifier = Modifier.padding(bottom = 10.dp),
-                    )
                 }
 
                 Spacer(Modifier.height(8.dp))

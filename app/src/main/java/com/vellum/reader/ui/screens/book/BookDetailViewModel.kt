@@ -2,8 +2,9 @@ package com.vellum.reader.ui.screens.book
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.vellum.reader.data.provider.BookContentService
 import com.vellum.reader.data.provider.BookMetadataRepository
-import com.vellum.reader.data.provider.zlib.DownloadResult
+import com.vellum.reader.data.provider.ContentResult
 import com.vellum.reader.data.provider.zlib.ZlibAuthException
 import com.vellum.reader.data.provider.zlib.ZlibDownloadManager
 import com.vellum.reader.data.provider.zlib.ZlibProvider
@@ -41,8 +42,8 @@ class BookDetailViewModel(
     private val libraryRepository: LibraryRepository,
     private val metadataRepository: BookMetadataRepository,
     private val zlibProvider: ZlibProvider,
-    private val zlibDownloadManager: ZlibDownloadManager,
     private val zlibSessionManager: ZlibSessionManager,
+    private val contentService: BookContentService,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(BookDetailUiState())
@@ -120,29 +121,29 @@ class BookDetailViewModel(
         }
     }
 
-    fun download() {
+    /**
+     * Resolves the book to local content (Z-Library download, Internet Archive file, or an
+     * archive lookup for Google Books / Open Library records) and hands the book id to the reader.
+     */
+    fun openOrDownload(onReady: (String) -> Unit) {
         val book = _state.value.book ?: return
         if (_state.value.downloading) return
         _state.update { it.copy(downloading = true, message = null, needsLogin = false) }
         viewModelScope.launch {
-            when (val result = zlibDownloadManager.download(book)) {
-                is DownloadResult.Success -> {
-                    _state.update {
-                        it.copy(
-                            downloading = false,
-                            message = "Downloaded ${result.format.name}. Ready to read.",
-                        )
-                    }
+            when (val result = contentService.ensureLocal(book)) {
+                is ContentResult.Ready -> {
                     refreshLocalFile()
-                    refreshQuota()
+                    _state.update { it.copy(downloading = false) }
+                    onReady(result.bookId)
                 }
-                is DownloadResult.Failure -> {
+                is ContentResult.NeedsLogin -> {
                     _state.update {
-                        it.copy(
-                            downloading = false,
-                            message = result.message,
-                            needsLogin = result.needsLogin,
-                        )
+                        it.copy(downloading = false, message = result.message, needsLogin = true)
+                    }
+                }
+                is ContentResult.Unavailable -> {
+                    _state.update {
+                        it.copy(downloading = false, message = result.message)
                     }
                 }
             }

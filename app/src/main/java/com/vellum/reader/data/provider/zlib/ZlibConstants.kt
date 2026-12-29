@@ -24,6 +24,7 @@ object ZlibConstants {
 
     // Seed candidates for the runtime probe. Never treat these as live hosts.
     val PUBLIC_DOMAIN_CANDIDATES: List<String> = listOf(
+        "https://z-library.bz",
         "https://z-library.ec",
         "https://z-lib.help",
         "https://z-lib.gs",
@@ -79,8 +80,15 @@ object ZlibConstants {
     const val SEARCH_LIMIT_DEFAULT = 25
     const val SEARCH_LIMIT_MAX = 100
 
-    // Webview login entry.
-    const val LOGIN_ENTRY_URL = "https://z-library.ec/"
+    // Webview login entry. The homepage opens a modal that WebView cannot render reliably,
+    // so the direct login page is loaded first and the other hosts are fallbacks.
+    const val LOGIN_ENTRY_URL = "https://z-library.bz/login"
+    val LOGIN_ENTRY_CANDIDATES: List<String> = listOf(
+        "https://z-library.bz/login",
+        "https://z-library.ec/login",
+        "https://z-lib.gs/login",
+        "https://z-lib.fm/login",
+    )
 
     const val QUOTA_EXHAUSTED_MESSAGE = "Daily Z-Library download limit reached. Resets at 00:00 UTC."
 }

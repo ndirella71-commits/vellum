@@ -11,7 +11,9 @@ import com.vellum.reader.data.importfile.reader.PdfReaderEngine
 import com.vellum.reader.data.importfile.reader.ReaderEngineRegistry
 import com.vellum.reader.data.importfile.reader.TxtReaderEngine
 import com.vellum.reader.data.local.VellumDatabase
+import com.vellum.reader.data.provider.ArchiveDownloader
 import com.vellum.reader.data.provider.BookAvailabilityRepository
+import com.vellum.reader.data.provider.BookContentService
 import com.vellum.reader.data.provider.BookCoverRepository
 import com.vellum.reader.data.provider.BookImportRepository
 import com.vellum.reader.data.provider.BookMetadataRepository
@@ -21,6 +23,7 @@ import com.vellum.reader.data.provider.DefaultBookCoverRepository
 import com.vellum.reader.data.provider.DefaultBookMetadataRepository
 import com.vellum.reader.data.provider.DefaultBookSearchRepository
 import com.vellum.reader.data.provider.GoogleBooksProvider
+import com.vellum.reader.data.provider.GutenbergDownloader
 import com.vellum.reader.data.provider.InternetArchiveProvider
 import com.vellum.reader.data.provider.OpenLibraryProvider
 import com.vellum.reader.data.provider.ProviderHttpClient
@@ -145,6 +148,27 @@ class AppContainer(context: Context) {
     val bookCoverRepository: BookCoverRepository = DefaultBookCoverRepository(providerRegistry)
     val bookAvailabilityRepository: BookAvailabilityRepository =
         DefaultBookAvailabilityRepository(database.importedFileDao())
+
+    // Content resolution: everything readable lands in the single built-in reader.
+    val archiveDownloader: ArchiveDownloader = ArchiveDownloader(
+        context = appContext,
+        client = httpClient,
+        bookDao = database.bookDao(),
+        importedFileDao = database.importedFileDao(),
+        clock = clock,
+    )
+    val gutenbergDownloader: GutenbergDownloader = GutenbergDownloader(
+        context = appContext,
+        client = httpClient,
+        bookDao = database.bookDao(),
+        importedFileDao = database.importedFileDao(),
+        clock = clock,
+    )
+    val bookContentService: BookContentService = BookContentService(
+        importedFileDao = database.importedFileDao(),
+        zlibDownloadManager = zlibDownloadManager,
+        archiveDownloader = archiveDownloader,
+    )
 
     // Reader engines: TXT, EPUB, PDF, CBZ. CBR/MOBI import but report unsupported for reading.
     val readerEngineRegistry: ReaderEngineRegistry = ReaderEngineRegistry(

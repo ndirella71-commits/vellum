@@ -78,8 +78,17 @@ fun ZlibWebLoginScreen(
     var personalDomainInput by remember { mutableStateOf(initialPersonalDomain.orEmpty()) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var currentUrl by remember { mutableStateOf(ZlibConstants.LOGIN_ENTRY_URL) }
+    var candidateIndex by remember { mutableStateOf(0) }
     var webView by remember { mutableStateOf<WebView?>(null) }
     val scope = rememberCoroutineScope()
+
+    fun loadNextCandidate(view: WebView?) {
+        val next = candidateIndex + 1
+        if (view != null && next < ZlibConstants.LOGIN_ENTRY_CANDIDATES.size) {
+            candidateIndex = next
+            view.loadUrl(ZlibConstants.LOGIN_ENTRY_CANDIDATES[next])
+        }
+    }
 
     fun runFinalize(cookies: Map<String, String>, personalDomain: String?) {
         phase = LoginPhase.Finalizing
@@ -214,6 +223,14 @@ fun ZlibWebLoginScreen(
                                     if (url != null) currentUrl = url
                                 }
 
+                                override fun onReceivedError(
+                                    view: WebView?,
+                                    request: WebResourceRequest?,
+                                    error: android.webkit.WebResourceError?,
+                                ) {
+                                    if (request?.isForMainFrame == true) loadNextCandidate(view)
+                                }
+
                                 override fun onPageFinished(view: WebView?, url: String?) {
                                     super.onPageFinished(view, url)
                                     if (url != null) currentUrl = url
@@ -230,7 +247,7 @@ fun ZlibWebLoginScreen(
                                     }
                                 }
                             }
-                            loadUrl(ZlibConstants.LOGIN_ENTRY_URL)
+                            loadUrl(ZlibConstants.LOGIN_ENTRY_CANDIDATES.first())
                             webView = this
                         }
                     },

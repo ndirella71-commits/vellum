@@ -42,6 +42,8 @@ object SummaryLinks {
         "the-odyssey" to 1727,
     )
 
+    fun gutenbergId(summaryId: String): Int? = gutenbergIds[summaryId]
+
     fun readUrl(summaryId: String): String? {
         val id = gutenbergIds[summaryId] ?: return null
         return "https://www.gutenberg.org/cache/epub/$id/pg$id-images.html"

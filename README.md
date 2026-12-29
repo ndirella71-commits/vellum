@@ -325,3 +325,11 @@ Workflow: `.github/workflows/android.yml`
 - **Z-Library login.** WebView now resizes for the keyboard (`imePadding`), handles new windows/popups, enables wide viewport + mixed content, polls cookies for modal/XHR logins, and clicks Cloudflare's "Ignore & Proceed" button when the flagged-domain interstitial appears.
 - **Z-Library reader** handles popups/new windows and disables WebView safe browsing for the approved provider.
 - **Schema v3:** `books.readUrl` with `MIGRATION_2_3`.
+
+### 0.5.0 — single reader, Z-Library login, paginated pages
+- **One default reader for every source.** `BookContentService` resolves a book to local content: Z-Library download, Internet Archive open file, Internet Archive lookup by title/author for Google Books and Open Library records, or Project Gutenberg EPUB/TXT for summaries. `BookDetail` shows "Download & Read" (or "Read" when local); web preview remains only as a fallback.
+- **Text pagination.** EPUB/TXT/Gutenberg text is laid out into real pages with `TextMeasurer` (line-accurate breaks), shown in a horizontal pager with tap zones, seek slider, "Page X / Y" and minutes-left estimate. Chapters render as the centred "Chapter N" heading from the reference UI.
+- **Reader chrome (from Claude's patch).** Compact header with cover, bookmark, contents and more; progress slider; bottom toolbar with Font / Theme / Spacing / Text size / Layout; justified serif body with first-line indent; chapter rules.
+- **Z-Library login fixed.** The WebView now loads the direct login page `https://z-library.bz/login` (falling back through `z-library.ec/login`, `z-lib.gs/login`, `z-lib.fm/login` on main-frame error) instead of the homepage modal, and `z-library.bz` is first in the public-domain candidate list. Cloudflare's "Ignore & Proceed" is still clicked automatically; cookie polling and IME padding remain.
+- **Summary "Read Full Book"** downloads the Project Gutenberg EPUB (TXT fallback) into app storage and opens it in the built-in reader.
+- **New tests:** `BookContentServiceTest` (archive id extraction, Gutenberg ids).

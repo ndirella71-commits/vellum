@@ -43,7 +43,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,7 +63,9 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.vellum.reader.di.AppContainer
 import com.vellum.reader.domain.model.Summary
+import com.vellum.reader.domain.model.SummaryLinks
 import com.vellum.reader.domain.model.sections
+import kotlinx.coroutines.launch
 import com.vellum.reader.ui.components.BookCover
 import com.vellum.reader.ui.components.EmptyState
 import com.vellum.reader.ui.components.GlassCard
@@ -82,7 +87,8 @@ fun SummariesScreen(
     onOpenSummary: (String) -> Unit,
     onOpenDiscover: () -> Unit,
     onSearchAuthor: (String) -> Unit,
-    onReadFullBook: (Summary) -> Unit,
+    onOpenReader: (String) -> Unit,
+    onOpenWebReader: (String, String) -> Unit,
 ) {
     val viewModel: SummariesViewModel = viewModel(
         factory = viewModelFactory {
@@ -96,6 +102,28 @@ fun SummariesScreen(
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var preparingId by remember { mutableStateOf<String?>(null) }
+
+    fun readFullBook(summary: Summary) {
+        if (preparingId != null) return
+        preparingId = summary.id
+        scope.launch {
+            val result = runCatching {
+                container.gutenbergDownloader.download(
+                    summaryId = summary.id,
+                    title = summary.title,
+                    author = summary.author,
+                    coverUrl = summary.coverUrl,
+                )
+            }
+            preparingId = null
+            result.onSuccess { bookId -> onOpenReader(bookId) }
+                .onFailure {
+                    SummaryLinks.readUrl(summary.id)?.let { url -> onOpenWebReader(url, summary.title) }
+                }
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -194,7 +222,8 @@ fun SummariesScreen(
                     onToggleLiked = { viewModel.toggleLiked(summary) },
                     onShare = { shareSummary(context, summary) },
                     onExploreAuthor = { summary.author?.let(onSearchAuthor) },
-                    onReadFullBook = { onReadFullBook(summary) },
+                    preparing = preparingId == summary.id,
+                    onReadFullBook = { readFullBook(summary) },
                 )
             }
         }
@@ -213,6 +242,7 @@ private fun BookSummaryCard(
     onToggleLiked: () -> Unit,
     onShare: () -> Unit,
     onExploreAuthor: () -> Unit,
+    preparing: Boolean,
     onReadFullBook: () -> Unit,
 ) {
     val sections = remember(summary.id) { summary.sections() }
@@ -472,8 +502,9 @@ private fun BookSummaryCard(
                 )
             }
             GoldButton(
-                text = "Read Full Book",
+                text = if (preparing) "Preparing…" else "Read Full Book",
                 onClick = onReadFullBook,
+                enabled = !preparing,
             )
         }
     }

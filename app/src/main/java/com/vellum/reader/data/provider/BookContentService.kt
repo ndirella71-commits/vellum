@@ -1,0 +1,79 @@
+package com.vellum.reader.data.provider
+
+import com.vellum.reader.data.local.dao.ImportedFileDao
+import com.vellum.reader.data.provider.zlib.DownloadResult
+import com.vellum.reader.data.provider.zlib.ZlibDownloadManager
+import com.vellum.reader.domain.model.Book
+import java.io.File
+
+sealed interface ContentResult {
+    data class Ready(val bookId: String) : ContentResult
+    data class NeedsLogin(val message: String) : ContentResult
+    data class Unavailable(val message: String, val previewUrl: String?) : ContentResult
+}
+
+/**
+ * Resolves a book to local content for the single built-in reader:
+ * Z-Library download, Internet Archive open file, or an Internet Archive lookup by title/author
+ * for Google Books / Open Library records. Preview-only titles fall back to the in-app web reader.
+ */
+class BookContentService(
+    private val importedFileDao: ImportedFileDao,
+    private val zlibDownloadManager: ZlibDownloadManager,
+    private val archiveDownloader: ArchiveDownloader,
+) {
+    suspend fun ensureLocal(book: Book): ContentResult {
+        val existing = importedFileDao.getForBook(book.id)
+        if (existing != null && File(existing.localPath).exists()) {
+            return ContentResult.Ready(book.id)
+        }
+        return when (book.source) {
+            "local" -> ContentResult.Ready(book.id)
+            "zlib" -> when (val result = zlibDownloadManager.download(book)) {
+                is DownloadResult.Success -> ContentResult.Ready(book.id)
+                is DownloadResult.Failure -> if (result.needsLogin) {
+                    ContentResult.NeedsLogin(result.message)
+                } else {
+                    ContentResult.Unavailable(result.message, null)
+                }
+            }
+            "internet_archive" -> downloadFromArchive(book, book.sourceId, book.readUrl)
+            "open_library" -> {
+                val identifier = extractArchiveIdentifier(book.readUrl)
+                if (identifier != null) {
+                    downloadFromArchive(book, identifier, book.readUrl)
+                } else {
+                    findAndDownload(book)
+                }
+            }
+            "google_books" -> findAndDownload(book)
+            "gutenberg" -> ContentResult.Unavailable("The public-domain file is missing. Open the summary again.", null)
+            else -> ContentResult.Unavailable("No in-app edition is available for this book.", book.readUrl)
+        }
+    }
+
+    private suspend fun findAndDownload(book: Book): ContentResult {
+        val identifier = archiveDownloader.findOpenIdentifier(book.title, book.authors.firstOrNull())
+            ?: return ContentResult.Unavailable(
+                "No downloadable edition was found in the open archives.",
+                book.readUrl,
+            )
+        return downloadFromArchive(book, identifier, book.readUrl)
+    }
+
+    private suspend fun downloadFromArchive(
+        book: Book,
+        identifier: String,
+        previewUrl: String?,
+    ): ContentResult = runCatching { archiveDownloader.download(book, identifier) }.fold(
+        onSuccess = { ContentResult.Ready(book.id) },
+        onFailure = { ContentResult.Unavailable(it.message ?: "Download failed.", previewUrl ?: book.readUrl) },
+    )
+
+    companion object {
+        fun extractArchiveIdentifier(url: String?): String? {
+            if (url.isNullOrBlank()) return null
+            return Regex("archive\\.org/embed/([^/?#]+)").find(url)?.groupValues?.getOrNull(1)
+        }
+    }
+}
