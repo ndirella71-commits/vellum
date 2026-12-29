@@ -17,7 +17,7 @@ class ZlibLoginFinalizer(
     private val store: ZlibSessionStore,
     private val prober: DomainProber,
     private val transport: HttpTransport,
-    private val clock: TimeProvider = TimeProvider.System,
+    private val clock: TimeProvider = TimeProvider.Default,
 ) {
     suspend fun finalize(
         appUserId: String,

@@ -39,7 +39,7 @@ class BookFileImporter(
     private val authorDao: AuthorDao,
     private val importedFileDao: ImportedFileDao,
     private val engineRegistry: ReaderEngineRegistry,
-    private val clock: TimeProvider = TimeProvider.System,
+    private val clock: TimeProvider = TimeProvider.Default,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : BookImportRepository {
 

@@ -5,6 +5,6 @@ fun interface TimeProvider {
     fun nowMs(): Long
 
     companion object {
-        val System: TimeProvider = TimeProvider { System.currentTimeMillis() }
+        val Default: TimeProvider = TimeProvider { java.lang.System.currentTimeMillis() }
     }
 }

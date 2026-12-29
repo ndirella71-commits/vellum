@@ -16,7 +16,7 @@ interface StatsRepository {
 
 class DefaultStatsRepository(
     private val statDao: StatDao,
-    private val clock: TimeProvider = TimeProvider.System,
+    private val clock: TimeProvider = TimeProvider.Default,
 ) : StatsRepository {
 
     override fun observeRecent(days: Int): Flow<List<ReadingStat>> =

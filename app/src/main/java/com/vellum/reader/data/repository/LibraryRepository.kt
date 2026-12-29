@@ -52,7 +52,7 @@ class DefaultLibraryRepository(
     private val likeDao: LikeDao,
     private val savedBookDao: SavedBookDao,
     private val collectionDao: CollectionDao,
-    private val clock: TimeProvider = TimeProvider.System,
+    private val clock: TimeProvider = TimeProvider.Default,
 ) : LibraryRepository {
 
     override fun observeBooks(): Flow<List<Book>> =

@@ -28,7 +28,7 @@ interface SyncRepository {
 class DefaultSyncRepository(
     private val syncDao: SyncDao,
     private val client: SupabaseClient,
-    private val clock: TimeProvider = TimeProvider.System,
+    private val clock: TimeProvider = TimeProvider.Default,
 ) : SyncRepository {
 
     override suspend fun enqueue(

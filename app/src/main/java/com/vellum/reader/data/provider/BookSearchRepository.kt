@@ -31,7 +31,7 @@ class DefaultBookSearchRepository(
     private val bookDao: BookDao,
     private val authorDao: AuthorDao,
     private val searchHistoryDao: SearchHistoryDao,
-    private val clock: TimeProvider = TimeProvider.System,
+    private val clock: TimeProvider = TimeProvider.Default,
 ) : BookSearchRepository {
 
     override suspend fun search(

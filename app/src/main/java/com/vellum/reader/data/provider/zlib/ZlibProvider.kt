@@ -20,7 +20,7 @@ class ZlibProvider(
     private val transport: HttpTransport,
     private val prober: DomainProber,
     private val appUserIdProvider: suspend () -> String,
-    private val clock: TimeProvider = TimeProvider.System,
+    private val clock: TimeProvider = TimeProvider.Default,
 ) : BookProvider {
 
     override val id: String = ZlibConstants.SOURCE_ID

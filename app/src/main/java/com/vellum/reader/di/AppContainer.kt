@@ -52,7 +52,7 @@ import java.util.UUID
  */
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
-    private val clock = TimeProvider.System
+    private val clock = TimeProvider.Default
 
     val database: VellumDatabase = Room.databaseBuilder(
         appContext,

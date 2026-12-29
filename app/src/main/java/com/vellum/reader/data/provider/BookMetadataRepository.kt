@@ -20,7 +20,7 @@ class DefaultBookMetadataRepository(
     private val bookDao: BookDao,
     private val authorDao: AuthorDao,
     private val editionDao: EditionDao,
-    private val clock: TimeProvider = TimeProvider.System,
+    private val clock: TimeProvider = TimeProvider.Default,
 ) : BookMetadataRepository {
 
     override suspend fun details(providerId: String, id: String, hash: String?): BookDetails? {
