@@ -48,7 +48,7 @@ import com.vellum.reader.ui.theme.VellumColors
 import com.vellum.reader.ui.theme.VellumSpacing
 import kotlin.math.roundToInt
 
-/** Native Z-Library book detail over GET /eapi/book/{id}/{hash}. No WebView. */
+/** Native Z-Library book detail over GET /eapi/book/{id}/{hash}. Pure Compose. */
 @Composable
 fun ZlibBookDetailScreen(
     container: AppContainer,

@@ -53,7 +53,7 @@ import com.vellum.reader.ui.theme.VellumColors
 import com.vellum.reader.ui.theme.VellumShapes
 import com.vellum.reader.ui.theme.VellumSpacing
 
-/** Native Z-Library search over the EAPI. No WebView, no embedded page. */
+/** Native Z-Library search over the EAPI. Pure Compose, no embedded page. */
 @Composable
 fun ZlibSearchScreen(
     container: AppContainer,

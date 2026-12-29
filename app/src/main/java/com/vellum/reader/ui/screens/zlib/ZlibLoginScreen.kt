@@ -48,7 +48,7 @@ import com.vellum.reader.ui.theme.VellumColors
 import com.vellum.reader.ui.theme.VellumSpacing
 
 /**
- * Native Z-Library sign-in. Form-encoded POST to /eapi/user/login from the app; no WebView,
+ * Native Z-Library sign-in. Form-encoded POST to /eapi/user/login from the app; no embedded browser,
  * no external browser, no cookie capture. The password is never persisted.
  */
 @Composable

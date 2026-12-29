@@ -31,7 +31,7 @@ private data class ZlibProfile(
 
 /**
  * Native EAPI authentication. One form-encoded POST to /eapi/user/login per user action,
- * no WebView, no cookies from a browser, no retries on failure. The password is never stored;
+ * no embedded browser, no browser cookies, no retries on failure. The password is never stored;
  * only the returned remix_userid / remix_userkey are persisted (encrypted) in ZlibSession.
  */
 class ZlibAuthRepository(
