@@ -32,6 +32,12 @@ interface BookDao {
     @Query("SELECT * FROM books WHERE title LIKE '%' || :query || '%' ORDER BY title LIMIT :limit OFFSET :offset")
     suspend fun searchLocal(query: String, limit: Int, offset: Int): List<BookEntity>
 
+    @Query(
+        "SELECT b.* FROM books b INNER JOIN collection_books cb ON b.id = cb.bookId " +
+            "WHERE cb.collectionId = :collectionId ORDER BY cb.addedAt DESC",
+    )
+    fun observeBooksInCollection(collectionId: String): Flow<List<BookEntity>>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(book: BookEntity)
 

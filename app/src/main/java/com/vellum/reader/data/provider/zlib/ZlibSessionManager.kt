@@ -1,0 +1,28 @@
+package com.vellum.reader.data.provider.zlib
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/** Observable view of the encrypted session store for the UI layer. */
+class ZlibSessionManager(
+    private val store: ZlibSessionStore,
+    private val appUserIdProvider: suspend () -> String,
+) {
+    private val _session = MutableStateFlow<ZlibSession?>(null)
+    val session: StateFlow<ZlibSession?> = _session.asStateFlow()
+
+    suspend fun refresh() {
+        _session.value = store.load(appUserIdProvider())
+    }
+
+    suspend fun save(session: ZlibSession) {
+        store.save(session)
+        _session.value = session
+    }
+
+    suspend fun signOut() {
+        store.clear(appUserIdProvider())
+        _session.value = null
+    }
+}

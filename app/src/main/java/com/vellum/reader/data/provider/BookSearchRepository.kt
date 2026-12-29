@@ -10,6 +10,11 @@ import com.vellum.reader.domain.model.SearchHistoryEntry
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
+data class SearchOutcome(
+    val books: List<Book>,
+    val failedProviders: List<String> = emptyList(),
+)
+
 /** Aggregates every registered provider, caches results locally, never loads a whole catalogue. */
 interface BookSearchRepository {
     suspend fun search(
@@ -19,9 +24,18 @@ interface BookSearchRepository {
         limit: Int = 25,
     ): List<Book>
 
+    suspend fun searchOutcome(
+        query: String,
+        providerIds: List<String> = emptyList(),
+        page: Int = 1,
+        limit: Int = 25,
+    ): SearchOutcome
+
     suspend fun searchLocal(query: String, limit: Int = 25, offset: Int = 0): List<Book>
 
     suspend fun recordSearch(query: String)
+
+    suspend fun clearSearchHistory()
 
     fun observeSearchHistory(limit: Int = 20): Flow<List<SearchHistoryEntry>>
 }
@@ -39,20 +53,31 @@ class DefaultBookSearchRepository(
         providerIds: List<String>,
         page: Int,
         limit: Int,
-    ): List<Book> {
+    ): List<Book> = searchOutcome(query, providerIds, page, limit).books
+
+    override suspend fun searchOutcome(
+        query: String,
+        providerIds: List<String>,
+        page: Int,
+        limit: Int,
+    ): SearchOutcome {
         val providers = if (providerIds.isEmpty()) {
             registry.all()
         } else {
             providerIds.mapNotNull(registry::get)
         }
         val results = mutableListOf<Book>()
+        val failed = mutableListOf<String>()
         for (provider in providers) {
-            val books = runCatching { provider.search(query = query, page = page, limit = limit) }
-                .getOrElse { emptyList() }
-            results += books
-            cache(books)
+            val outcome = runCatching { provider.search(query = query, page = page, limit = limit) }
+            outcome.onSuccess { books ->
+                results += books
+                cache(books)
+            }.onFailure {
+                failed += provider.displayName
+            }
         }
-        return results
+        return SearchOutcome(books = results, failedProviders = failed)
     }
 
     override suspend fun searchLocal(query: String, limit: Int, offset: Int): List<Book> =
@@ -65,6 +90,10 @@ class DefaultBookSearchRepository(
         if (trimmed.isNotEmpty()) {
             searchHistoryDao.insert(SearchHistoryEntity(query = trimmed, searchedAt = clock.nowMs()))
         }
+    }
+
+    override suspend fun clearSearchHistory() {
+        searchHistoryDao.clear()
     }
 
     override fun observeSearchHistory(limit: Int): Flow<List<SearchHistoryEntry>> =

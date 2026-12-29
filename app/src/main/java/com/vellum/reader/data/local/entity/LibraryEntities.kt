@@ -83,9 +83,28 @@ data class SavedSummaryEntity(
     val title: String,
     val author: String? = null,
     val category: String? = null,
+    val headline: String = "",
+    val quote: String = "",
     val readTimeMinutes: Int? = null,
+    val coverUrl: String? = null,
     val content: String = "",
     val savedAt: Long = 0L,
+)
+
+/** Built-in summary library, seeded on first launch. */
+@Entity(tableName = "summaries")
+data class SummaryEntity(
+    @PrimaryKey val id: String,
+    val bookTitle: String,
+    val author: String? = null,
+    val category: String? = null,
+    val headline: String,
+    val body: String,
+    val quote: String,
+    val readTimeMinutes: Int? = null,
+    val coverUrl: String? = null,
+    val orderIndex: Int = 0,
+    val featured: Boolean = false,
 )
 
 @Entity(tableName = "collections")

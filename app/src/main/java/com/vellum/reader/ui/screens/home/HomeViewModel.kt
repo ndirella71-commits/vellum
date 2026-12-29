@@ -3,18 +3,75 @@ package com.vellum.reader.ui.screens.home
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.vellum.reader.data.repository.LibraryRepository
+import com.vellum.reader.data.repository.StatsRepository
+import com.vellum.reader.data.repository.SummaryRepository
 import com.vellum.reader.domain.model.Book
+import com.vellum.reader.domain.model.ReadingProgress
+import com.vellum.reader.domain.model.Summary
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import java.util.Calendar
+import java.util.Locale
 
-class HomeViewModel(libraryRepository: LibraryRepository) : ViewModel() {
-    val importedBooks: StateFlow<List<Book>> = libraryRepository.observeImportedBooks()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+data class ContinueReading(val book: Book, val progress: ReadingProgress)
 
-    val bookCount: StateFlow<Int> = libraryRepository.observeBookCount()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+data class WeekDay(val label: String, val active: Boolean)
 
-    val totalReadingSeconds: StateFlow<Long> = libraryRepository.observeTotalReadingSeconds()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0L)
+data class HomeUiState(
+    val continueReading: ContinueReading? = null,
+    val libraryBooks: List<Book> = emptyList(),
+    val streakDays: Int = 0,
+    val weekDays: List<WeekDay> = emptyList(),
+    val featuredSummary: Summary? = null,
+    val summaries: List<Summary> = emptyList(),
+)
+
+class HomeViewModel(
+    libraryRepository: LibraryRepository,
+    statsRepository: StatsRepository,
+    summaryRepository: SummaryRepository,
+) : ViewModel() {
+
+    val uiState: StateFlow<HomeUiState> = combine(
+        libraryRepository.observeBooks(),
+        libraryRepository.observeAllProgress(),
+        statsRepository.observeRecent(7),
+        summaryRepository.observeLibrary(),
+    ) { books, progress, stats, summaries ->
+        val byId = books.associateBy { it.id }
+        val active = progress.filter { it.percent > 0f }.sortedByDescending { it.updatedAt }
+        val continueReading = active.firstNotNullOfOrNull { entry ->
+            byId[entry.bookId]?.let { ContinueReading(it, entry) }
+        }
+        val statsByDay = stats.associateBy { it.epochDay }
+        val today = System.currentTimeMillis() / MILLIS_PER_DAY
+        var streak = 0
+        var cursor = if ((statsByDay[today]?.minutesRead ?: 0) > 0) today else today - 1
+        while ((statsByDay[cursor]?.minutesRead ?: 0) > 0) {
+            streak++
+            cursor--
+        }
+        val week = (6 downTo 0).map { offset ->
+            val day = Calendar.getInstance().apply {
+                timeInMillis = System.currentTimeMillis() - offset * MILLIS_PER_DAY
+            }
+            val label = day.getDisplayName(Calendar.DAY_OF_WEEK, Calendar.SHORT, Locale.US).orEmpty()
+            val epochDay = day.timeInMillis / MILLIS_PER_DAY
+            WeekDay(label = label, active = (statsByDay[epochDay]?.minutesRead ?: 0) > 0)
+        }
+        HomeUiState(
+            continueReading = continueReading,
+            libraryBooks = books.take(12),
+            streakDays = streak,
+            weekDays = week,
+            featuredSummary = summaries.firstOrNull { it.id == "meditations" } ?: summaries.firstOrNull(),
+            summaries = summaries,
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
+
+    companion object {
+        private const val MILLIS_PER_DAY = 86_400_000L
+    }
 }

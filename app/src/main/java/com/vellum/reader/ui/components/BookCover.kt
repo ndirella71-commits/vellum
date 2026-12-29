@@ -38,9 +38,15 @@ fun BookCover(
             .background(Brush.verticalGradient(listOf(VellumColors.Navy, VellumColors.Surface)))
             .border(1.dp, VellumColors.Gold.copy(alpha = 0.18f), shape),
     ) {
-        if (!coverUrl.isNullOrBlank()) {
+        val model: Any? = when {
+            coverUrl.isNullOrBlank() -> null
+            coverUrl.startsWith("/") -> java.io.File(coverUrl)
+            coverUrl.startsWith("file://") -> java.io.File(coverUrl.removePrefix("file://"))
+            else -> coverUrl
+        }
+        if (model != null) {
             AsyncImage(
-                model = coverUrl,
+                model = model,
                 contentDescription = "Cover of $title",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.matchParentSize(),

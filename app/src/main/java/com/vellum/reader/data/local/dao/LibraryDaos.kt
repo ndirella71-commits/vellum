@@ -11,6 +11,7 @@ import com.vellum.reader.data.local.entity.ReadingHistoryEntity
 import com.vellum.reader.data.local.entity.ReadingProgressEntity
 import com.vellum.reader.data.local.entity.SavedBookEntity
 import com.vellum.reader.data.local.entity.SavedSummaryEntity
+import com.vellum.reader.data.local.entity.SummaryEntity
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -98,7 +99,15 @@ interface CollectionDao {
 
     @Query("SELECT COUNT(*) FROM collection_books WHERE collectionId = :collectionId")
     fun observeBookCount(collectionId: String): Flow<Int>
+
+    @Query("SELECT collectionId, COUNT(*) AS count FROM collection_books GROUP BY collectionId")
+    fun observeCounts(): Flow<List<CollectionCount>>
 }
+
+data class CollectionCount(
+    val collectionId: String,
+    val count: Int,
+)
 
 @Dao
 interface SummaryDao {
@@ -113,4 +122,19 @@ interface SummaryDao {
 
     @Query("SELECT * FROM saved_summaries WHERE id = :id")
     suspend fun get(id: String): SavedSummaryEntity?
+
+    @Query("SELECT EXISTS(SELECT 1 FROM saved_summaries WHERE id = :id)")
+    fun observeIsSaved(id: String): Flow<Boolean>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertLibrary(summaries: List<SummaryEntity>)
+
+    @Query("SELECT * FROM summaries ORDER BY orderIndex ASC")
+    fun observeLibrary(): Flow<List<SummaryEntity>>
+
+    @Query("SELECT * FROM summaries WHERE id = :id")
+    suspend fun getLibrarySummary(id: String): SummaryEntity?
+
+    @Query("SELECT COUNT(*) FROM summaries")
+    suspend fun libraryCount(): Int
 }

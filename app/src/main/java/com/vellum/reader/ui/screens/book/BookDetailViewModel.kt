@@ -1,0 +1,187 @@
+package com.vellum.reader.ui.screens.book
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.vellum.reader.data.provider.BookMetadataRepository
+import com.vellum.reader.data.provider.zlib.DownloadResult
+import com.vellum.reader.data.provider.zlib.ZlibAuthException
+import com.vellum.reader.data.provider.zlib.ZlibDownloadManager
+import com.vellum.reader.data.provider.zlib.ZlibProvider
+import com.vellum.reader.data.provider.zlib.ZlibSession
+import com.vellum.reader.data.provider.zlib.ZlibSessionManager
+import com.vellum.reader.data.repository.LibraryRepository
+import com.vellum.reader.domain.model.Book
+import com.vellum.reader.domain.model.BookDetails
+import com.vellum.reader.domain.model.Collection
+import com.vellum.reader.domain.model.ImportedFile
+import com.vellum.reader.domain.model.Quota
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class BookDetailUiState(
+    val loading: Boolean = true,
+    val book: Book? = null,
+    val details: BookDetails? = null,
+    val saved: Boolean = false,
+    val liked: Boolean = false,
+    val collections: List<Collection> = emptyList(),
+    val zlibSession: ZlibSession? = null,
+    val quota: Quota? = null,
+    val downloading: Boolean = false,
+    val message: String? = null,
+    val needsLogin: Boolean = false,
+    val localFile: ImportedFile? = null,
+)
+
+class BookDetailViewModel(
+    private val bookId: String,
+    private val libraryRepository: LibraryRepository,
+    private val metadataRepository: BookMetadataRepository,
+    private val zlibProvider: ZlibProvider,
+    private val zlibDownloadManager: ZlibDownloadManager,
+    private val zlibSessionManager: ZlibSessionManager,
+) : ViewModel() {
+
+    private val _state = MutableStateFlow(BookDetailUiState())
+    val uiState: StateFlow<BookDetailUiState> = _state.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            libraryRepository.observeBook(bookId).collect { book ->
+                _state.update { it.copy(book = book, loading = false) }
+                if (book != null) refreshLocalFile()
+            }
+        }
+        viewModelScope.launch {
+            libraryRepository.observeSavedIds().collect { ids ->
+                _state.update { it.copy(saved = bookId in ids) }
+            }
+        }
+        viewModelScope.launch {
+            libraryRepository.observeLikedIds().collect { ids ->
+                _state.update { it.copy(liked = bookId in ids) }
+            }
+        }
+        viewModelScope.launch {
+            libraryRepository.observeCollections().collect { collections ->
+                _state.update { it.copy(collections = collections) }
+            }
+        }
+        viewModelScope.launch {
+            zlibSessionManager.session.collect { session ->
+                _state.update { it.copy(zlibSession = session) }
+                if (session != null && !session.isExpired) refreshQuota()
+            }
+        }
+        viewModelScope.launch {
+            val book = libraryRepository.getBook(bookId)
+            if (book != null) {
+                refreshLocalFile()
+                loadDetails(book)
+            }
+        }
+    }
+
+    private suspend fun refreshLocalFile() {
+        val file = libraryRepository.getImportedFile(bookId)
+        _state.update { it.copy(localFile = file) }
+    }
+
+    private suspend fun loadDetails(book: Book) {
+        if (book.source == "local") return
+        val details = runCatching {
+            if (book.source == "zlib") {
+                val (id, hash) = ZlibDownloadManager.splitSourceId(book.sourceId) ?: return@runCatching null
+                metadataRepository.details("zlib", id, hash)
+            } else {
+                metadataRepository.details(book.source, book.sourceId)
+            }
+        }.getOrNull()
+        if (details != null) {
+            _state.update { it.copy(details = details) }
+        }
+    }
+
+    fun refreshQuota() {
+        val session = _state.value.zlibSession ?: return
+        if (session.isExpired) return
+        viewModelScope.launch {
+            runCatching { zlibProvider.quota() }
+                .onSuccess { quota -> _state.update { it.copy(quota = quota) } }
+                .onFailure { error ->
+                    if (error is ZlibAuthException) {
+                        zlibSessionManager.refresh()
+                        _state.update { it.copy(needsLogin = true) }
+                    }
+                }
+        }
+    }
+
+    fun download() {
+        val book = _state.value.book ?: return
+        if (_state.value.downloading) return
+        _state.update { it.copy(downloading = true, message = null, needsLogin = false) }
+        viewModelScope.launch {
+            when (val result = zlibDownloadManager.download(book)) {
+                is DownloadResult.Success -> {
+                    _state.update {
+                        it.copy(
+                            downloading = false,
+                            message = "Downloaded ${result.format.name}. Ready to read.",
+                        )
+                    }
+                    refreshLocalFile()
+                    refreshQuota()
+                }
+                is DownloadResult.Failure -> {
+                    _state.update {
+                        it.copy(
+                            downloading = false,
+                            message = result.message,
+                            needsLogin = result.needsLogin,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun toggleSaved() {
+        val target = !_state.value.saved
+        viewModelScope.launch { libraryRepository.setSaved(bookId, target) }
+    }
+
+    fun toggleLiked() {
+        val target = !_state.value.liked
+        viewModelScope.launch { libraryRepository.setLiked(bookId, target) }
+    }
+
+    fun addToCollection(collectionId: String) {
+        viewModelScope.launch {
+            libraryRepository.addToCollection(collectionId, bookId)
+            val name = _state.value.collections.firstOrNull { it.id == collectionId }?.name ?: "collection"
+            _state.update { it.copy(message = "Added to $name.") }
+        }
+    }
+
+    fun createCollection(name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch {
+            val collection = libraryRepository.createCollection(trimmed)
+            libraryRepository.addToCollection(collection.id, bookId)
+            _state.update { it.copy(message = "Added to $trimmed.") }
+        }
+    }
+
+    fun clearMessage() {
+        _state.update { it.copy(message = null) }
+    }
+
+    fun showMessage(text: String) {
+        _state.update { it.copy(message = text) }
+    }
+}

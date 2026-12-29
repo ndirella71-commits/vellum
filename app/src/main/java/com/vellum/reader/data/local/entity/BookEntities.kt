@@ -22,6 +22,7 @@ data class BookEntity(
     val sha256: String? = null,
     val coverUrl: String? = null,
     val description: String? = null,
+    val sourceUrl: String? = null,
     val metadataAvailable: Boolean = true,
     val previewAvailable: Boolean = false,
     val borrowAvailable: Boolean = false,

@@ -2,6 +2,7 @@ package com.vellum.reader.ui.screens.library
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -23,12 +24,23 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.LibraryBooks
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +57,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.vellum.reader.di.AppContainer
 import com.vellum.reader.domain.model.Book
+import com.vellum.reader.domain.model.Collection
 import com.vellum.reader.domain.model.ReadingProgress
 import com.vellum.reader.ui.components.BookCover
 import com.vellum.reader.ui.components.EmptyState
@@ -68,24 +81,36 @@ private enum class LibraryFilter(val label: String) {
 }
 
 @Composable
-fun LibraryScreen(container: AppContainer) {
+fun LibraryScreen(
+    container: AppContainer,
+    onOpenBook: (String) -> Unit,
+    onOpenCollection: (String) -> Unit,
+) {
     val viewModel: LibraryViewModel = viewModel(
         factory = viewModelFactory {
             initializer {
-                LibraryViewModel(container.bookImportRepository, container.libraryRepository)
+                LibraryViewModel(
+                    bookImportRepository = container.bookImportRepository,
+                    libraryRepository = container.libraryRepository,
+                    preferencesRepository = container.preferencesRepository,
+                    statsRepository = container.statsRepository,
+                )
             }
         },
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val importing by viewModel.importing.collectAsStateWithLifecycle()
-    val message by viewModel.message.collectAsStateWithLifecycle()
     var filter by rememberSaveable { mutableStateOf(LibraryFilter.All) }
+    var showCreateCollection by remember { mutableStateOf(false) }
+    var collectionName by remember { mutableStateOf("") }
+    var collectionToDelete by remember { mutableStateOf<Collection?>(null) }
+    var showGoalDialog by remember { mutableStateOf(false) }
+    var goalDraft by remember { mutableStateOf(24f) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) viewModel.import(uri)
     }
 
-    val filtered = remember(state, filter) {
+    val filtered = remember(state.books, state.progress, state.likedIds, state.savedIds, filter) {
         when (filter) {
             LibraryFilter.All -> state.books
             LibraryFilter.Reading -> state.books.filter { book ->
@@ -144,25 +169,27 @@ fun LibraryScreen(container: AppContainer) {
         }
 
         item {
+            val goal = state.dailyGoalBooks.coerceAtLeast(1)
+            val monthPercent = (state.booksFinished.toFloat() / goal).coerceIn(0f, 1f)
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    StatRing(percent = 0f, label = "This Month")
+                    StatRing(percent = monthPercent, label = "This Month")
                     Column(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         StatLine(label = "In your library", value = state.books.size.toString())
-                        StatLine(label = "Reading time", value = formatSeconds(0L))
-                        StatLine(label = "Avg rating", value = "—")
+                        StatLine(label = "Reading time", value = formatSeconds(state.totalReadingSeconds))
+                        StatLine(label = "Books finished", value = state.booksFinished.toString())
                     }
                 }
             }
         }
 
-        if (message != null) {
+        if (state.message != null) {
             item {
                 GlassCard(
                     modifier = Modifier.fillMaxWidth(),
@@ -171,16 +198,70 @@ fun LibraryScreen(container: AppContainer) {
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = message.orEmpty(),
+                            text = state.message.orEmpty(),
                             style = MaterialTheme.typography.bodySmall,
                             color = VellumColors.Ivory,
                             modifier = Modifier.weight(1f),
                         )
+                        IconButton(
+                            onClick = viewModel::clearMessage,
+                            modifier = Modifier.size(28.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Close,
+                                contentDescription = "Dismiss",
+                                tint = VellumColors.Gold,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            SectionHeader(
+                title = "My Collections",
+                actionLabel = "New",
+                onAction = {
+                    collectionName = ""
+                    showCreateCollection = true
+                },
+            )
+        }
+        item {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(state.collections, key = { it.id }) { collection ->
+                    CollectionCard(
+                        collection = collection,
+                        count = state.collectionCounts[collection.id] ?: 0,
+                        onClick = { onOpenCollection(collection.id) },
+                        onDelete = { collectionToDelete = collection },
+                    )
+                }
+                item {
+                    GlassCard(
+                        modifier = Modifier
+                            .width(140.dp)
+                            .height(96.dp),
+                        shape = VellumShapes.medium,
+                        contentPadding = PaddingValues(14.dp),
+                        onClick = {
+                            collectionName = ""
+                            showCreateCollection = true
+                        },
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Add,
+                            contentDescription = null,
+                            tint = VellumColors.Gold,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Spacer(Modifier.height(8.dp))
                         Text(
-                            text = "Dismiss",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = VellumColors.Gold,
-                            modifier = Modifier.padding(start = 12.dp),
+                            text = "New collection",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = VellumColors.Ivory,
                         )
                     }
                 }
@@ -197,11 +278,11 @@ fun LibraryScreen(container: AppContainer) {
                     icon = Icons.Outlined.LibraryBooks,
                     title = if (state.books.isEmpty()) "Your library is empty" else "Nothing in this shelf yet",
                     message = if (state.books.isEmpty()) {
-                        "Import an EPUB, PDF, TXT, CBZ, CBR or MOBI file from your device. Files are copied into app storage and your originals are left untouched."
+                        "Search the catalogue in Discover or import an EPUB, PDF, TXT, CBZ, CBR or MOBI file from your device."
                     } else {
                         "Books appear here as you read, save and favourite them."
                     },
-                    actionLabel = if (state.books.isEmpty() && !importing) "Import a book" else null,
+                    actionLabel = if (state.books.isEmpty() && !state.importing) "Import a book" else null,
                     onAction = if (state.books.isEmpty()) {
                         { picker.launch(arrayOf("*/*")) }
                     } else {
@@ -216,29 +297,215 @@ fun LibraryScreen(container: AppContainer) {
                     progress = state.progress[book.id],
                     liked = book.id in state.likedIds,
                     saved = book.id in state.savedIds,
+                    onClick = { onOpenBook(book.id) },
+                    onToggleLike = { viewModel.toggleLike(book.id) },
+                    onToggleSaved = { viewModel.toggleSaved(book.id) },
                 )
             }
         }
 
         item {
-            SectionHeader(title = "My Collections")
-        }
-        item {
+            val goal = state.dailyGoalBooks.coerceAtLeast(1)
             GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = "Collections arrive in Phase 5",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = VellumColors.Ivory,
-                )
-                Text(
-                    text = "Named shelves, cover art and cloud sync are part of the social layer.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = VellumColors.Slate,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Reading Goal",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = VellumColors.Gold,
+                        )
+                        Text(
+                            text = "${state.booksFinished} / $goal books",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = VellumColors.Ivory,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        LinearProgressIndicator(
+                            progress = { (state.booksFinished.toFloat() / goal).coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth(),
+                            color = VellumColors.Gold,
+                            trackColor = VellumColors.Outline,
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            goalDraft = goal.toFloat()
+                            showGoalDialog = true
+                        },
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Edit,
+                            contentDescription = "Edit reading goal",
+                            tint = VellumColors.Gold,
+                        )
+                    }
+                }
             }
         }
         item { Spacer(Modifier.height(16.dp)) }
+    }
+
+    if (showCreateCollection) {
+        AlertDialog(
+            onDismissRequest = { showCreateCollection = false },
+            containerColor = VellumColors.SurfaceElevated,
+            title = {
+                Text("New collection", style = MaterialTheme.typography.titleLarge, color = VellumColors.Ivory)
+            },
+            text = {
+                OutlinedTextField(
+                    value = collectionName,
+                    onValueChange = { collectionName = it },
+                    singleLine = true,
+                    placeholder = { Text("Collection name", color = VellumColors.Slate) },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = VellumColors.Gold,
+                        unfocusedBorderColor = VellumColors.Outline,
+                        focusedTextColor = VellumColors.Ivory,
+                        unfocusedTextColor = VellumColors.Ivory,
+                        cursorColor = VellumColors.Gold,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.createCollection(collectionName)
+                        showCreateCollection = false
+                    },
+                    enabled = collectionName.isNotBlank(),
+                ) {
+                    Text("Create", color = VellumColors.Gold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCreateCollection = false }) {
+                    Text("Cancel", color = VellumColors.Slate)
+                }
+            },
+        )
+    }
+
+    collectionToDelete?.let { collection ->
+        AlertDialog(
+            onDismissRequest = { collectionToDelete = null },
+            containerColor = VellumColors.SurfaceElevated,
+            title = {
+                Text("Delete collection?", style = MaterialTheme.typography.titleLarge, color = VellumColors.Ivory)
+            },
+            text = {
+                Text(
+                    text = "\"${collection.name}\" will be removed. Your books stay in the library.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = VellumColors.IvoryMuted,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.deleteCollection(collection.id)
+                        collectionToDelete = null
+                    },
+                ) {
+                    Text("Delete", color = VellumColors.Error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { collectionToDelete = null }) {
+                    Text("Cancel", color = VellumColors.Slate)
+                }
+            },
+        )
+    }
+
+    if (showGoalDialog) {
+        AlertDialog(
+            onDismissRequest = { showGoalDialog = false },
+            containerColor = VellumColors.SurfaceElevated,
+            title = {
+                Text("Reading goal", style = MaterialTheme.typography.titleLarge, color = VellumColors.Ivory)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "${goalDraft.roundToInt()} books",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = VellumColors.Gold,
+                    )
+                    Slider(
+                        value = goalDraft,
+                        onValueChange = { goalDraft = it },
+                        valueRange = 5f..100f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = VellumColors.Gold,
+                            activeTrackColor = VellumColors.Gold,
+                            inactiveTrackColor = VellumColors.Outline,
+                        ),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.setGoal(goalDraft.roundToInt())
+                        showGoalDialog = false
+                    },
+                ) {
+                    Text("Save", color = VellumColors.Gold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showGoalDialog = false }) {
+                    Text("Cancel", color = VellumColors.Slate)
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun CollectionCard(
+    collection: Collection,
+    count: Int,
+    onClick: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    GlassCard(
+        modifier = Modifier
+            .width(140.dp)
+            .height(96.dp),
+        shape = VellumShapes.medium,
+        contentPadding = PaddingValues(12.dp),
+        onClick = onClick,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = collection.name,
+                style = MaterialTheme.typography.titleSmall,
+                color = VellumColors.Ivory,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                imageVector = Icons.Outlined.Delete,
+                contentDescription = "Delete collection",
+                tint = VellumColors.Slate,
+                modifier = Modifier
+                    .size(16.dp)
+                    .clickable(onClick = onDelete),
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = "$count ${if (count == 1) "book" else "books"}",
+            style = MaterialTheme.typography.labelSmall,
+            color = VellumColors.Gold,
+        )
     }
 }
 
@@ -268,11 +535,15 @@ private fun BookRow(
     progress: ReadingProgress?,
     liked: Boolean,
     saved: Boolean,
+    onClick: () -> Unit,
+    onToggleLike: () -> Unit,
+    onToggleSaved: () -> Unit,
 ) {
     GlassCard(
         modifier = Modifier.fillMaxWidth(),
         shape = VellumShapes.medium,
         contentPadding = PaddingValues(12.dp),
+        onClick = onClick,
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -346,18 +617,22 @@ private fun BookRow(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Icon(
-                    imageVector = if (liked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                    contentDescription = null,
-                    tint = if (liked) VellumColors.Gold else VellumColors.Slate,
-                    modifier = Modifier.size(18.dp),
-                )
-                Icon(
-                    imageVector = if (saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                    contentDescription = null,
-                    tint = if (saved) VellumColors.Gold else VellumColors.Slate,
-                    modifier = Modifier.size(18.dp),
-                )
+                IconButton(onClick = onToggleLike, modifier = Modifier.size(28.dp)) {
+                    Icon(
+                        imageVector = if (liked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                        contentDescription = if (liked) "Remove favourite" else "Add favourite",
+                        tint = if (liked) VellumColors.Gold else VellumColors.Slate,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                IconButton(onClick = onToggleSaved, modifier = Modifier.size(28.dp)) {
+                    Icon(
+                        imageVector = if (saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                        contentDescription = if (saved) "Remove bookmark" else "Bookmark",
+                        tint = if (saved) VellumColors.Gold else VellumColors.Slate,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
         }
     }

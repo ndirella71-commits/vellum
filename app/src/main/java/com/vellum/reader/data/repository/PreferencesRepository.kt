@@ -8,11 +8,13 @@ import kotlinx.coroutines.flow.map
 
 interface PreferencesRepository {
     fun observe(): Flow<UserPreferences>
+    fun observeLikedSummaryIds(): Flow<Set<String>>
     suspend fun setTheme(theme: String)
     suspend fun setFontScale(scale: Float)
     suspend fun setDailyGoalMinutes(minutes: Int)
     suspend fun setDailyGoalBooks(books: Int)
     suspend fun setNotificationsEnabled(enabled: Boolean)
+    suspend fun setSummaryLiked(id: String, liked: Boolean)
 }
 
 class DefaultPreferencesRepository(
@@ -41,6 +43,16 @@ class DefaultPreferencesRepository(
 
     override suspend fun setNotificationsEnabled(enabled: Boolean) = put(KEY_NOTIFICATIONS, enabled.toString())
 
+    override fun observeLikedSummaryIds(): Flow<Set<String>> =
+        preferenceDao.observeAll().map { rows ->
+            rows.filter { it.key.startsWith(KEY_SUMMARY_LIKE_PREFIX) && it.value == "true" }
+                .map { it.key.removePrefix(KEY_SUMMARY_LIKE_PREFIX) }
+                .toSet()
+        }
+
+    override suspend fun setSummaryLiked(id: String, liked: Boolean) =
+        put(KEY_SUMMARY_LIKE_PREFIX + id, liked.toString())
+
     private suspend fun put(key: String, value: String) {
         preferenceDao.put(UserPreferenceEntity(key = key, value = value))
     }
@@ -51,5 +63,6 @@ class DefaultPreferencesRepository(
         const val KEY_DAILY_GOAL_MINUTES = "daily_goal_minutes"
         const val KEY_DAILY_GOAL_BOOKS = "daily_goal_books"
         const val KEY_NOTIFICATIONS = "notifications_enabled"
+        const val KEY_SUMMARY_LIKE_PREFIX = "summary_like_"
     }
 }

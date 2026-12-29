@@ -31,8 +31,11 @@ data class Summary(
     val title: String,
     val author: String? = null,
     val category: String? = null,
+    val headline: String = "",
+    val body: String = "",
+    val quote: String = "",
     val readTimeMinutes: Int? = null,
-    val content: String = "",
+    val coverUrl: String? = null,
     val savedAt: Long = 0L,
 )
 

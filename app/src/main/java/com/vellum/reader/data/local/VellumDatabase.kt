@@ -4,6 +4,7 @@ import androidx.room.Database
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.vellum.reader.data.local.dao.AuthorDao
 import com.vellum.reader.data.local.dao.BookDao
 import com.vellum.reader.data.local.dao.CollectionDao
@@ -34,6 +35,7 @@ import com.vellum.reader.data.local.entity.ReadingStatEntity
 import com.vellum.reader.data.local.entity.SavedBookEntity
 import com.vellum.reader.data.local.entity.SavedSummaryEntity
 import com.vellum.reader.data.local.entity.SearchHistoryEntity
+import com.vellum.reader.data.local.entity.SummaryEntity
 import com.vellum.reader.data.local.entity.UserInterestEntity
 import com.vellum.reader.data.local.entity.UserPreferenceEntity
 
@@ -53,6 +55,7 @@ import com.vellum.reader.data.local.entity.UserPreferenceEntity
         LikeEntity::class,
         SavedBookEntity::class,
         SavedSummaryEntity::class,
+        SummaryEntity::class,
         CollectionEntity::class,
         CollectionBookCrossRef::class,
         UserPreferenceEntity::class,
@@ -61,7 +64,7 @@ import com.vellum.reader.data.local.entity.UserPreferenceEntity
         UserInterestEntity::class,
         PendingSyncEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -85,7 +88,24 @@ abstract class VellumDatabase : RoomDatabase() {
     companion object {
         const val NAME = "vellum.db"
 
+        /** v2: summary library table, richer saved summaries, provider source URL on books. */
+        val MIGRATION_1_2: Migration = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `summaries` (" +
+                        "`id` TEXT NOT NULL, `bookTitle` TEXT NOT NULL, `author` TEXT, `category` TEXT, " +
+                        "`headline` TEXT NOT NULL, `body` TEXT NOT NULL, `quote` TEXT NOT NULL, " +
+                        "`readTimeMinutes` INTEGER, `coverUrl` TEXT, `orderIndex` INTEGER NOT NULL, " +
+                        "`featured` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+                )
+                db.execSQL("ALTER TABLE `saved_summaries` ADD COLUMN `headline` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `saved_summaries` ADD COLUMN `quote` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `saved_summaries` ADD COLUMN `coverUrl` TEXT")
+                db.execSQL("ALTER TABLE `books` ADD COLUMN `sourceUrl` TEXT")
+            }
+        }
+
         /** Append migrations here as the schema evolves. */
-        val MIGRATIONS: Array<Migration> = emptyArray()
+        val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2)
     }
 }

@@ -1,8 +1,8 @@
 # Vellum — Premium Digital Book Reader
 
-Vellum is an Android reading application built around a deep ink / midnight navy palette, champagne gold and warm ivory accents, Playfair Display headings and Manrope body copy. Phase 0 establishes the foundation: architecture, design system, database, provider abstractions, Z-Library scaffolding, file import and a GitHub Actions APK pipeline.
+Vellum is an Android reading application built around a deep ink / midnight navy palette, champagne gold and warm ivory accents, Playfair Display headings and Manrope body copy.
 
-> **Phase 0 scope.** The five tabs are carefully designed structural shells. They show real local data where it exists (imported books, counts) and honest placeholders where features arrive in later phases. No fabricated catalogue content.
+**Phases 0–3 are implemented:** foundation + CI, the six reference screens with working interactions, the book ecosystem (Google Books, Open Library, Internet Archive, Z-Library), and the reading engine (EPUB, PDF, TXT, CBZ + Z-Library online reader).
 
 ---
 
@@ -11,18 +11,17 @@ Vellum is an Android reading application built around a deep ink / midnight navy
 | Layer | Choice |
 |---|---|
 | Language | Kotlin 2.0.21 |
-| UI | Jetpack Compose (BOM 2024.12.01), Material 3 as a base with a fully custom theme |
+| UI | Jetpack Compose (BOM 2024.12.01), Material 3 base with a fully custom theme |
 | Build | Gradle 8.9, AGP 8.7.3, Kotlin DSL, version catalog |
-| Database | Room 2.6.1 (KSP), exported schema, explicit migrations |
-| Background | WorkManager 2.10.0 (only scheduled when Supabase is configured) |
+| Database | Room 2.6.1 (KSP), exported schema v2, explicit migrations |
+| Background | WorkManager 2.10.0 (sync only when Supabase is configured; daily reminder only when enabled) |
 | Navigation | Navigation Compose 2.8.5, state-preserving tab switching |
 | Architecture | MVVM + repository pattern, manual DI (`AppContainer`) |
 | Async | Coroutines + Flow |
-| Network | OkHttp 4.12.0 (no provider SDKs) |
+| Network | OkHttp 4.12.0 |
+| HTML/EPUB parsing | Jsoup 1.18.3 |
 | Images | Coil 2.7.0 |
 | Min / target SDK | 29 (Android 10) / 35 |
-
-No experimental dependencies. No Hilt, no Supabase SDK, no Tink — the surface is small and stable.
 
 ---
 
@@ -31,106 +30,124 @@ No experimental dependencies. No Hilt, no Supabase SDK, no Tink — the surface 
 ```
 vellum/
 ├── .github/workflows/android.yml      # CI: test + assemble + upload APK
-├── gradle/libs.versions.toml          # single source of dependency versions
+├── gradle/libs.versions.toml
 ├── app/
 │   ├── build.gradle.kts
-│   ├── schemas/                       # Room schema JSON (generated on build)
+│   ├── schemas/                       # Room schema JSON (v1, v2 committed)
 │   └── src/
 │       ├── main/java/com/vellum/reader/
-│       │   ├── VellumApplication.kt   # owns AppContainer
+│       │   ├── VellumApplication.kt   # owns AppContainer, notification channel
 │       │   ├── MainActivity.kt        # edge-to-edge Compose host
 │       │   ├── di/AppContainer.kt     # manual dependency graph
-│       │   ├── core/
-│       │   │   ├── result/            # AppResult / AppError
-│       │   │   ├── storage/           # KeystoreCipher (AES-256-GCM)
-│       │   │   └── util/              # TimeProvider
-│       │   ├── domain/model/          # Book, Quota, Library, Import models
+│       │   ├── core/                  # AppResult, KeystoreCipher, TimeProvider
+│       │   ├── domain/model/          # Book, Quota, Reader models, Summary, Library
 │       │   ├── data/
 │       │   │   ├── local/             # Room database, entities, DAOs, converters
 │       │   │   ├── provider/          # BookProvider + repositories + registry
-│       │   │   │   └── zlib/          # Z-Library EAPI contract & provider
-│       │   │   ├── repository/        # Library, Preferences, Stats, Summary, Interest
-│       │   │   ├── sync/              # Auth/Sync abstractions, SyncWorker
+│       │   │   │   ├── GoogleBooksProvider.kt
+│       │   │   │   ├── OpenLibraryProvider.kt
+│       │   │   │   ├── InternetArchiveProvider.kt
+│       │   │   │   └── zlib/          # Z-Library EAPI contract, provider, login, download
+│       │   │   ├── repository/        # Library, Preferences, ReaderSettings, Stats, Summary, SummarySeed
+│       │   │   ├── sync/              # Auth/Sync abstractions, SyncWorker, ReminderWorker
 │       │   │   │   └── supabase/      # Config + REST client (optional)
-│       │   │   └── importfile/        # SAF importer + ReaderEngine abstraction
+│       │   │   └── importfile/        # SAF importer + reader engines
+│       │   │       └── reader/        # Txt, Epub, Pdf, Cbz engines + registry
 │       │   └── ui/
 │       │       ├── theme/             # Color, Type, Shape, Theme
 │       │       ├── components/        # GlassCard, GoldButton, BookCover, QuotaBadge…
 │       │       ├── navigation/        # VellumDestination, bottom bar, NavHost
-│       │       └── screens/           # home, discover, library, summaries, profile, zlib
-│       └── test/                      # JVM unit tests (cookie, probe, quota, session)
+│       │       └── screens/           # home, discover, library, summaries, profile,
+│       │                              # book, reader, summary, collection, zlib
+│       └── test/                      # JVM unit tests
 ```
 
 ### Architectural decisions
 
-- **Single module for Phase 0.** Fast CI, one dependency graph. Feature modules can split out when the reading engine and summaries grow.
-- **Manual DI.** `AppContainer` is the one place every wiring decision is visible. No annotation processing beyond Room.
-- **Provider-independent catalogue.** `BookProvider` is the only contract above connectors. `ProviderRegistry` holds them; `BookSearchRepository`, `BookMetadataRepository`, `BookCoverRepository`, `BookAvailabilityRepository` and `BookImportRepository` sit above it. Adding Google Books / Open Library / Internet Archive later is one class + one `register()` call.
-- **Availability is explicit.** Every `Book` carries `metadata`, `preview`, `borrow`, `download`, `locallyImported` flags so the UI never guesses what a record can do.
-- **Offline-first.** Room is the local source of truth. Supabase is optional and disabled by default; the app compiles and runs with no account and no network.
-- **Files are not rows.** Imported ebooks are copied into `filesDir/books/` and referenced by path; Room stores only metadata and provenance.
-- **Migrations are explicit.** `VellumDatabase` exports its schema to `app/schemas/` (version 1 is committed at `app/schemas/com.vellum.reader.data.local.VellumDatabase/1.json`). Every future version bump adds a `Migration` to `VellumDatabase.MIGRATIONS`; there is no destructive fallback.
+- **Single module.** Fast CI, one dependency graph. Feature modules can split out later.
+- **Manual DI.** `AppContainer` is the one place every wiring decision is visible.
+- **Provider-independent catalogue.** `BookProvider` is the only contract above connectors. `ProviderRegistry` holds Google Books, Open Library, Internet Archive and Z-Library. Adding a connector is one class + one `register()` call.
+- **Availability is explicit.** Every `Book` carries `metadata`, `preview`, `borrow`, `download`, `locallyImported` flags.
+- **Offline-first.** Room is the local source of truth. Supabase is optional and disabled by default.
+- **Files are not rows.** Imported/downloaded ebooks live in `filesDir/books/`; Room stores only metadata and provenance.
+- **Migrations are explicit.** Schema v2 is committed at `app/schemas/com.vellum.reader.data.local.VellumDatabase/2.json`; `MIGRATION_1_2` adds the summary library, richer saved summaries and `books.sourceUrl`. No destructive fallback.
 
 ---
 
-## 3. Visual identity
+## 3. Screens (Phases 1–3)
+
+| Screen | What works |
+|---|---|
+| **Home** | Time-based greeting, Continue Reading card (real progress ring, page count, opens reader), Your Library row, Reading Streak (computed from daily stats), Recommended summary card. Search/settings icons open Discover/Profile. |
+| **Discover** | Live search across Google Books, Open Library, Internet Archive and (when signed in) Z-Library. Modes: For You, Trending, Genres, Authors, Hidden. Curated collection, trending row, genre grid, summary row, recent searches, pagination ("Load more"), per-provider error reporting. |
+| **Library** | Filters (All, Reading, Want to Read, Completed, Favourites), real stats card, collections (create, delete, open), recently added list with like/bookmark toggles, reading goal editor, SAF import. |
+| **Summaries** | Ten original public-domain summaries. Modes: For You, Trending, Popular, Genres. Swipeable summary cards with cover, headline, body, quote, like/share/bookmark, "Explore author" and "Read Full Book" (opens Discover search). |
+| **Summary reader** | Full summary text, save, like, share, "Read Full Book". |
+| **Profile** | Reading stats, daily goal, reading reminders (WorkManager + notification permission), Z-Library connection (sign in via webview, quota badge, reconnect, sign out), optional Supabase account (sign in/up/out when configured), storage info, clear search history, about. |
+| **Book detail** | Cover, metadata, availability chips, description, save/like, add to collection, open source link. For Z-Library: quota badge, zero-quota "Read online", device-side "Download to device", sign-in prompt when needed. For local books: "Read". |
+| **Reader** | EPUB/TXT text reader with font size, line height, margins, serif/sans, four themes, paper textures (Linen/Grain/Vellum), page curvature, table of contents, bookmark, progress persistence, reading-time stats. PDF via platform PdfRenderer with page pager. CBZ image pages. CBR/MOBI import but report unsupported for in-app reading. |
+| **Z-Library reader** | WebView at `{readerDomain}/?source={sha256}` — zero download quota. |
+| **Z-Library login** | Webview-only cookie capture, domain probing, profile seeding, personal-domain prompt, encrypted session write. |
+| **Collection detail** | Books in a collection, remove book, delete collection. |
+
+---
+
+## 4. Visual identity
 
 - **Palette** (`ui/theme/Color.kt`): Ink `#07080C`, Midnight `#0B0E17`, Navy `#101728`, Surface `#12141C`, Gold `#D9B36C`, GoldBright `#E8C98A`, Ivory `#F3EBDD`, Slate `#8A8F9C`.
-- **Type** (`ui/theme/Type.kt`): bundled Playfair Display (variable) for display/headline/title, Manrope (variable) for body/labels. No downloadable fonts, no network dependency.
-- **Surfaces** (`ui/components/GlassCard.kt`): matte vertical gradient, hairline champagne border, restrained corner glow in `VellumBackground`.
+- **Type** (`ui/theme/Type.kt`): bundled Playfair Display (variable) for display/headline/title, Manrope (variable) for body/labels.
+- **Surfaces**: matte vertical gradient, hairline champagne border, restrained corner glow.
 - **Components**: `GlassCard`, `GlassPill`, `GoldButton`, `GhostButton`, `IconCircleButton`, `SectionHeader`, `VellumChip`, `EmptyState`, `BookCover`, `QuotaBadge`, `StatRing`, `VellumTopBar`, `VellumBottomBar`.
-- **Navigation**: five persistent destinations (Home, Discover, Library, Summaries, Profile). Tab switches use `popUpTo(start) { saveState = true }`, `launchSingleTop`, `restoreState = true`, so scroll position and UI state survive. No social popups; unread indicators are the planned notification pattern.
+- **Navigation**: five persistent destinations with `saveState`/`restoreState`/`launchSingleTop`; bottom bar hides on detail/reader routes.
 
 ---
 
-## 4. Database foundation
-
-`VellumDatabase` (version 1) contains:
+## 5. Database (v2)
 
 | Entity | Purpose |
 |---|---|
 | `BookEntity`, `AuthorEntity`, `BookAuthorCrossRef` | Catalogue records and authorship |
 | `BookEditionEntity` | Format/edition variants |
-| `ImportedFileEntity` | SAF provenance + local path (never bytes) |
+| `ImportedFileEntity` | SAF/Z-Library provenance + local path (never bytes) |
 | `ReadingProgressEntity`, `ReadingHistoryEntity` | Position and session history |
 | `LikeEntity`, `SavedBookEntity`, `SavedSummaryEntity` | Personal signals |
+| `SummaryEntity` | Built-in summary library (seeded on first launch) |
 | `CollectionEntity`, `CollectionBookCrossRef` | Named shelves |
-| `UserPreferenceEntity` | Key/value preferences |
+| `UserPreferenceEntity` | Key/value preferences (incl. reader settings, summary likes) |
 | `ReadingStatEntity` | Daily minutes/pages/finished |
 | `SearchHistoryEntity`, `UserInterestEntity` | Discovery inputs |
 | `PendingSyncEntity` | Offline outbox for future cloud sync |
 
-Repositories: `LibraryRepository`, `PreferencesRepository`, `StatsRepository`, `SummaryRepository`, `InterestRepository`, plus the provider repositories.
+---
+
+## 6. Catalogue connectors
+
+| Provider | API | Availability flags |
+|---|---|---|
+| Google Books | `googleapis.com/books/v1/volumes` | metadata, preview (previewLink) |
+| Open Library | `openlibrary.org/search.json`, `/works/{id}.json` | metadata, preview, borrow, download (public scans) |
+| Internet Archive | `archive.org/advancedsearch.php`, `/metadata/{id}` | metadata, preview, borrow |
+| Z-Library | EAPI (device-side, see §8) | metadata, preview (reader), download |
+| Local import | SAF | metadata, locallyImported |
+
+All connectors use documented APIs only. No scraping for non-Z-Library providers.
 
 ---
 
-## 5. Supabase scaffolding (optional)
+## 7. Reading engine
 
-- `SupabaseConfig` reads `BuildConfig.SUPABASE_URL` / `SUPABASE_ANON_KEY`, which come from Gradle properties `VELLUM_SUPABASE_URL` / `VELLUM_SUPABASE_ANON_KEY`. Both default to empty.
-- With empty config, `NoopSupabaseClient` is used: every call fails cleanly, no network request is made, and `SyncScheduler` is not scheduled.
-- With config present, `HttpSupabaseClient` talks to `/auth/v1/*` and `/rest/v1/*` using the anon key only. No service-role key ever ships in the app.
-- `AuthRepository` and `SyncRepository` are interfaces; `DefaultSyncRepository` drains `pending_sync` through `SyncWorker` (6-hour periodic work with network constraint).
-- **Z-Library credentials are never enqueued, synced, or sent to Supabase.**
-
-To enable later, add to `~/.gradle/gradle.properties` or CI secrets:
-
-```properties
-VELLUM_SUPABASE_URL=https://your-project.supabase.co
-VELLUM_SUPABASE_ANON_KEY=your-anon-key
-```
+- `ReaderEngine` contract: `extractMetadata(source)` + `loadDocument(source)`.
+- `TxtReaderEngine`: chapter headings (`Chapter/Part/Book/Prologue/Epilogue`), blank-line paragraphs.
+- `EpubReaderEngine`: `container.xml` → OPF → manifest/spine → XHTML chapters via Jsoup; extracts title, authors, language, description, cover image.
+- `PdfReaderEngine`: page count via `PdfRenderer`; pages rendered on demand in the reader.
+- `CbzReaderEngine`: ordered image entries from the zip; pages rendered on demand.
+- CBR and MOBI import and store correctly; the reader reports that in-app reading is not yet available for them.
+- Reader settings persist in `UserPreferenceEntity`: font size, line height, margins, typeface, theme (Ink/Paper/Sepia/Midnight), paper texture (None/Linen/Grain/Vellum), page curvature.
+- Progress is saved as item/page index + percent; reading minutes feed `ReadingStatEntity` and the Home streak.
 
 ---
 
-## 6. File import foundation
-
-- `BookFileImporter` uses the Storage Access Framework URI, copies the stream into `filesDir/books/<uuid>.<ext>`, computes SHA-256 while copying, and records `ImportedFileEntity` with the original URI, name, MIME, format, size and hash.
-- Supported formats: EPUB, PDF, TXT, CBZ, CBR, MOBI. Unknown types are rejected with a clear message.
-- `ReaderEngine` / `ReaderSession` / `ReaderEngineRegistry` define the rendering abstraction. Phase 0 registers no engines; metadata falls back to the filename. Phase 3 registers EPUB/PDF/etc.
-- The Library tab has a working **Import** button (SAF picker) and lists imported books from Room.
-
----
-
-## 7. Z-Library integration contract
+## 8. Z-Library integration contract
 
 Z-Library is a first-class provider using its unofficial EAPI. The implementation follows the contract exactly.
 
@@ -140,15 +157,15 @@ All EAPI calls originate on the device. `/file` links are IP-bound, so a backend
 
 ### Static constants — `ZlibConstants`
 
-Contains only fixed values: EAPI paths, seed domain candidates, header names, cookie names, search form fields, response fields, auth failure markers, static user agents, timeouts (`8000 ms` probe, `20000 ms` request), search limits (`25` default, `100` max), login entry URL and the quota message. No token, cookie value, email or account id.
+Only fixed values: EAPI paths, seed domain candidates, header names, cookie names, search form fields, response fields, auth failure markers, static user agents, timeouts (`8000 ms` probe, `20000 ms` request), search limits (`25` default, `100` max), login entry URL and the quota message. No token, cookie value, email or account id.
 
 ### Per-user session — `ZlibSession`
 
-Fields: `appUserId`, `remixUserId`, `remixUserKey`, `email`, `personalDomain`, `publicDomain`, `readerDomain`, `downloadsLimit`, `downloadsUsed`, `capturedAt`, `lastQuotaRefreshAt`, `lastValidatedAt`, `expiresAt`. `toString()` is redacted so credentials never reach a log line.
+Fields: `appUserId`, `remixUserId`, `remixUserKey`, `email`, `personalDomain`, `publicDomain`, `readerDomain`, `downloadsLimit`, `downloadsUsed`, `capturedAt`, `lastQuotaRefreshAt`, `lastValidatedAt`, `expiresAt`. `toString()` is redacted.
 
 ### Encrypted store — `ZlibSessionStore`
 
-`EncryptedZlibSessionStore` keeps one encrypted blob per `appUserId` in `zlib_session_store` SharedPreferences. Encryption is AES-256-GCM with a non-exportable Android Keystore key (`KeystoreCipher`). The store is excluded from cloud backup and device transfer. It is never synced.
+`EncryptedZlibSessionStore` keeps one encrypted blob per `appUserId` in `zlib_session_store` SharedPreferences. Encryption is AES-256-GCM with a non-exportable Android Keystore key (`KeystoreCipher`). Excluded from cloud backup and device transfer. Never synced.
 
 ### Webview-only login — `ZlibWebLoginScreen`
 
@@ -176,7 +193,7 @@ Fields: `appUserId`, `remixUserId`, `remixUserKey`, `email`, `personalDomain`, `
 ### Session expiry
 
 - Auth failure markers: `Please login` or `success:0`.
-- On auth failure: no retry of the same call; `expiresAt` is set, download counters are cleared, and the UI prompts for webview re-login. The webview flow rewrites the session.
+- On auth failure: no retry of the same call; `expiresAt` is set, download counters are cleared, and the UI prompts for webview re-login.
 - Network/5xx failures re-probe the public domain and retry once; they never trigger re-login.
 
 ### Download path
@@ -184,12 +201,12 @@ Fields: `appUserId`, `remixUserId`, `remixUserKey`, `email`, `personalDomain`, `
 1. Refresh quota via profile.
 2. `GET {personalDomain}/eapi/book/{id}/{hash}/file` with the session's remix headers. `/file` always goes to `personalDomain`.
 3. Parse `downloadLink` (or `file.downloadLink`).
-4. Return the link to the caller, who must fetch it immediately from the same device. It is never cached, persisted, or sent to a backend.
+4. `ZlibDownloadManager` fetches the link immediately from the same device, streams it to `filesDir/books/`, hashes it, and records only the path in Room. The link is never cached, persisted, or sent to a backend.
 5. `downloadsUsed` is incremented in the session store.
 
 ### Reader path (zero quota)
 
-`{readerDomain}/?source={sha256}` — opened in a WebView in Phase 2/3. Uses no download quota.
+`{readerDomain}/?source={sha256}` — opened in `ZlibReaderScreen` WebView. Uses no download quota.
 
 ### Provider mapping — `ZlibProvider`
 
@@ -198,22 +215,44 @@ Fields: `appUserId`, `remixUserId`, `remixUserKey`, `email`, `personalDomain`, `
 - Availability: `metadata = true`, `preview = true`, `download = true`, `borrow = false`.
 - Suspend API: `search(...)`, `details(id, hash)`, `quota()`, `downloadUrl(id, hash)`, `readerUrl(sha256)`.
 
-### Phase 0 boundary
+---
 
-The provider is implemented and unit-tested at the logic level, but **not surfaced** in Home / Discover / Library. Phase 2 wires it into `BookSearchRepository`, search UI, download and reader flows.
+## 9. Supabase scaffolding (optional)
+
+- `SupabaseConfig` reads `BuildConfig.SUPABASE_URL` / `SUPABASE_ANON_KEY` from Gradle properties `VELLUM_SUPABASE_URL` / `VELLUM_SUPABASE_ANON_KEY`. Both default to empty.
+- With empty config, `NoopSupabaseClient` is used: every call fails cleanly, no network request is made, and `SyncScheduler` is not scheduled.
+- With config present, `HttpSupabaseClient` talks to `/auth/v1/*` and `/rest/v1/*` using the anon key only. No service-role key ever ships in the app.
+- `AuthRepository` and `SyncRepository` are interfaces; `DefaultSyncRepository` drains `pending_sync` through `SyncWorker` (6-hour periodic work with network constraint).
+- **Z-Library credentials are never enqueued, synced, or sent to Supabase.**
+
+To enable later, add to `~/.gradle/gradle.properties` or CI secrets:
+
+```properties
+VELLUM_SUPABASE_URL=https://your-project.supabase.co
+VELLUM_SUPABASE_ANON_KEY=your-anon-key
+```
 
 ---
 
-## 8. Build pipeline — GitHub Actions
+## 10. File import
+
+- `BookFileImporter` uses the Storage Access Framework URI, copies the stream into `filesDir/books/<uuid>.<ext>`, computes SHA-256 while copying, and records `ImportedFileEntity` with the original URI, name, MIME, format, size and hash.
+- Supported formats: EPUB, PDF, TXT, CBZ, CBR, MOBI. Unknown types are rejected with a clear message.
+- Metadata is extracted through the registered reader engine when available (EPUB title/author/language/description/cover); otherwise the filename is used.
+- Originals are never modified.
+
+---
+
+## 11. Build pipeline — GitHub Actions
 
 Workflow: `.github/workflows/android.yml`
 
 - Triggers: every push, every pull request, manual `workflow_dispatch`.
 - JDK 17 (Temurin), Gradle 8.9 via wrapper, `gradle/actions/setup-gradle` caching, wrapper validation.
 - Runs `./gradlew testDebugUnitTest` then `./gradlew assembleDebug`.
-- Uploads `app/build/outputs/apk/debug/app-debug.apk` as artifact **`vellum-debug-apk`** (30-day retention) and test reports as **`test-reports`**.
+- Uploads `app/build/outputs/apk/debug/app-debug.apk` as artifact **`vellum-debug-apk`** (30-day retention), test reports as **`test-reports`**, and the exported Room schema as **`room-schema`**.
 - Fails the job if tests or compilation fail, or if the APK is missing.
-- No Z-Library or Supabase secrets are needed for CI. Nothing device-side is configured in the workflow.
+- No Z-Library or Supabase secrets are needed for CI.
 
 ### Downloading the APK from your phone
 
@@ -232,37 +271,40 @@ Workflow: `.github/workflows/android.yml`
 
 ---
 
-## 9. Performance notes (Redmi K20 / Android 10)
+## 12. Performance notes (Redmi K20 / Android 10)
 
 - Lazy lists everywhere; no full catalogue is ever loaded into memory.
 - Repository-level caching in Room; provider results are paginated (`page`, `limit`).
-- Coil handles cover memory/disk caching.
-- No background services; WorkManager is scheduled only when Supabase is configured.
+- Coil handles cover memory/disk caching; local covers load from `File`.
+- No background services; WorkManager is scheduled only for configured sync or enabled reminders.
 - `collectAsStateWithLifecycle` and `WhileSubscribed(5_000)` prevent off-screen collection.
 - Single `OkHttpClient` shared across providers; per-call timeouts derived without rebuilding the pool.
-- Compose state is hoisted and `remember`/`rememberSaveable` used to avoid needless recomposition.
+- Paper textures are generated once as a small tiled shader, not per frame.
+- PDF/CBZ pages render on demand in `Dispatchers.IO`.
 
 ---
 
-## 10. Roadmap
+## 13. Roadmap
 
 | Phase | Scope |
 |---|---|
 | **0 (done)** | Foundation, design system, Room, providers, Supabase scaffolding, file import, Z-Library scaffolding, CI APK |
-| 1 | Recreate the six reference screens with real navigation and interactions |
-| 2 | Catalogue connectors (Google Books, Open Library, Internet Archive, public domain), search UI, wire Z-Library search/download/reader |
-| 3 | Reading engine: EPUB/PDF rendering, paper textures, typography controls, Z-Library online reader WebView |
-| 4 | Personalised summary library |
+| **1 (done)** | Six reference screens with real navigation and interactions |
+| **2 (done)** | Google Books, Open Library, Internet Archive connectors; search UI; Z-Library search/download/reader wiring |
+| **3 (done)** | EPUB/PDF/TXT/CBZ reading engine, paper textures, page curvature, typography controls, Z-Library online reader WebView |
+| 4 | Personalised, continuously expanding summary library |
 | 5 | Accounts, sync, likes, bookmarks, collections, recommendations |
 | 6 | Performance, animations, accessibility, testing, release APK |
 
 ---
 
-## 11. Unit tests
+## 14. Unit tests
 
-`app/src/test/java/com/vellum/reader/data/provider/zlib/`
+`app/src/test/java/com/vellum/reader/`
 
 - `ZlibCookieParserTest` — cookie header parsing, `=` in values, malformed segments, both-cookie login detection.
 - `DomainProberTest` — first healthy public/reader candidate selection, rejection of 200 without `domains`, network failure skipping, timeout usage, trailing-slash normalisation.
 - `QuotaPolicyTest` — allow/refuse boundaries, exact refusal message, remaining clamping, profile clamping.
 - `ZlibSessionTest` — JSON round-trip, null expiry, corrupt input, redacted `toString`, domain normalisation.
+- `ReaderEnginesTest` — TXT chapter/paragraph splitting, EPUB metadata + spine parsing, CBZ image ordering.
+- `SummarySeedTest` — ten unique summaries with complete content.

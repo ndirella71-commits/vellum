@@ -1,7 +1,13 @@
 package com.vellum.reader.ui.screens.profile
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,30 +23,93 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.vellum.reader.BuildConfig
+import com.vellum.reader.di.AppContainer
+import com.vellum.reader.ui.components.GhostButton
 import com.vellum.reader.ui.components.GlassCard
+import com.vellum.reader.ui.components.GoldButton
+import com.vellum.reader.ui.components.QuotaBadge
 import com.vellum.reader.ui.components.SectionHeader
 import com.vellum.reader.ui.theme.PlayfairFamily
 import com.vellum.reader.ui.theme.VellumColors
 import com.vellum.reader.ui.theme.VellumSpacing
+import kotlin.math.roundToInt
 
-/** Phase 0 structural shell. Accounts, sync and preferences UI arrive in Phase 5. */
 @Composable
-fun ProfileScreen() {
+fun ProfileScreen(
+    container: AppContainer,
+    onOpenZlibLogin: () -> Unit,
+) {
+    val context = LocalContext.current
+    val viewModel: ProfileViewModel = viewModel(
+        factory = viewModelFactory {
+            initializer {
+                ProfileViewModel(
+                    context = context.applicationContext,
+                    preferencesRepository = container.preferencesRepository,
+                    libraryRepository = container.libraryRepository,
+                    statsRepository = container.statsRepository,
+                    zlibSessionManager = container.zlibSessionManager,
+                    authRepository = container.authRepository,
+                    syncRepository = container.syncRepository,
+                    searchRepository = container.bookSearchRepository,
+                    supabaseConfig = container.supabaseConfig,
+                )
+            }
+        },
+    )
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    var showGoalDialog by remember { mutableStateOf(false) }
+    var goalDraft by remember { mutableStateOf(30f) }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            viewModel.setNotificationsEnabled(true)
+        } else {
+            viewModel.showMessage("Notification permission denied. Reminders stay off.")
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -81,15 +150,42 @@ fun ProfileScreen() {
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Local profile",
+                        text = state.authUser?.email ?: "Reader",
                         style = MaterialTheme.typography.titleLarge,
                         color = VellumColors.Ivory,
                     )
                     Text(
-                        text = "Accounts and cross-device sync arrive in Phase 5.",
+                        text = if (state.authUser != null) "Signed in · cloud sync ready" else "Local profile",
                         style = MaterialTheme.typography.bodySmall,
                         color = VellumColors.Slate,
                     )
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                ProfileStat(value = state.bookCount.toString(), label = "Books")
+                ProfileStat(value = "${state.totalMinutes}m", label = "Reading")
+                ProfileStat(value = state.booksFinished.toString(), label = "Finished")
+                ProfileStat(value = state.importedCount.toString(), label = "On device")
+            }
+        }
+
+        if (state.message != null) {
+            Spacer(Modifier.height(12.dp))
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = state.message.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VellumColors.Ivory,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = viewModel::clearMessage) {
+                        Text("Dismiss", color = VellumColors.Gold)
+                    }
                 }
             }
         }
@@ -103,24 +199,226 @@ fun ProfileScreen() {
                 trailing = "Midnight",
             )
             SettingRow(
-                icon = Icons.Outlined.Tune,
-                title = "Reading preferences",
-                trailing = "Defaults",
+                icon = Icons.Outlined.Schedule,
+                title = "Daily reading goal",
+                trailing = "${state.preferences.dailyGoalMinutes} min",
+                onClick = {
+                    goalDraft = state.preferences.dailyGoalMinutes.toFloat()
+                    showGoalDialog = true
+                },
             )
-            SettingRow(
-                icon = Icons.Outlined.NotificationsNone,
-                title = "Notifications",
-                trailing = "Off",
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.NotificationsNone,
+                    contentDescription = null,
+                    tint = VellumColors.Gold,
+                    modifier = Modifier.size(20.dp),
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Reading reminders",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = VellumColors.Ivory,
+                    )
+                    Text(
+                        text = "A gentle daily nudge at 20:00",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = VellumColors.Slate,
+                    )
+                }
+                Switch(
+                    checked = state.preferences.notificationsEnabled,
+                    onCheckedChange = { enabled ->
+                        if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            val granted = ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.POST_NOTIFICATIONS,
+                            ) == PackageManager.PERMISSION_GRANTED
+                            if (granted) {
+                                viewModel.setNotificationsEnabled(true)
+                            } else {
+                                permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                        } else {
+                            viewModel.setNotificationsEnabled(enabled)
+                        }
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = VellumColors.Ink,
+                        checkedTrackColor = VellumColors.Gold,
+                    ),
+                )
+            }
+        }
+
+        Spacer(Modifier.height(22.dp))
+        SectionHeader(title = "Z-Library")
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            val session = state.zlibSession
+            if (session == null) {
+                Text(
+                    text = "Not connected",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = VellumColors.Ivory,
+                )
+                Text(
+                    text = "Sign in through the Z-Library web page. Your session is encrypted on this device and never synced.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = VellumColors.Slate,
+                    modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
+                )
+                GoldButton(
+                    text = "Sign in to Z-Library",
+                    onClick = onOpenZlibLogin,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = session.email.ifBlank { "Connected" },
+                            style = MaterialTheme.typography.titleMedium,
+                            color = VellumColors.Ivory,
+                        )
+                        Text(
+                            text = if (session.isExpired) "Session expired — sign in again" else "Connected on this device",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (session.isExpired) VellumColors.Error else VellumColors.Success,
+                        )
+                    }
+                    QuotaBadge(quota = session.quota)
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (session.isExpired) {
+                        GoldButton(
+                            text = "Reconnect",
+                            onClick = onOpenZlibLogin,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    GhostButton(
+                        text = "Sign out",
+                        onClick = viewModel::signOutZlib,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(22.dp))
+        SectionHeader(title = "Account")
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            if (!state.supabaseConfigured) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.CloudOff,
+                        contentDescription = null,
+                        tint = VellumColors.Slate,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Cloud sync not configured",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = VellumColors.Ivory,
+                        )
+                        Text(
+                            text = "Add VELLUM_SUPABASE_URL and VELLUM_SUPABASE_ANON_KEY to enable accounts and sync. The app works fully offline without them.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = VellumColors.Slate,
+                        )
+                    }
+                }
+            } else if (state.authUser == null) {
+                Text(
+                    text = "Sign in to sync your library across devices.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = VellumColors.Slate,
+                )
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = email,
+                    onValueChange = { email = it },
+                    singleLine = true,
+                    label = { Text("Email") },
+                    colors = profileFieldColors(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    singleLine = true,
+                    label = { Text("Password") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    colors = profileFieldColors(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    GoldButton(
+                        text = if (state.authLoading) "Signing in…" else "Sign in",
+                        onClick = { viewModel.signIn(email, password) },
+                        enabled = !state.authLoading,
+                        modifier = Modifier.weight(1f),
+                    )
+                    GhostButton(
+                        text = "Create account",
+                        onClick = { viewModel.signUp(email, password) },
+                        enabled = !state.authLoading,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = state.authUser?.email.orEmpty(),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = VellumColors.Ivory,
+                        )
+                        Text(
+                            text = "${state.pendingSync} pending sync ${if (state.pendingSync == 1) "action" else "actions"}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = VellumColors.Slate,
+                        )
+                    }
+                    GhostButton(text = "Sign out", onClick = viewModel::signOut)
+                }
+            }
+        }
+
+        Spacer(Modifier.height(22.dp))
+        SectionHeader(title = "Storage")
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
             SettingRow(
                 icon = Icons.Outlined.Storage,
-                title = "Storage",
-                trailing = "On device",
+                title = "Files on device",
+                trailing = state.importedCount.toString(),
             )
             SettingRow(
-                icon = Icons.Outlined.CloudOff,
-                title = "Cloud sync",
-                trailing = "Not configured",
+                icon = Icons.Outlined.DeleteSweep,
+                title = "Clear search history",
+                trailing = "Clear",
+                onClick = viewModel::clearSearchHistory,
             )
         }
 
@@ -133,12 +431,72 @@ fun ProfileScreen() {
                 trailing = BuildConfig.VERSION_NAME,
             )
             SettingRow(
-                icon = Icons.Outlined.Info,
+                icon = Icons.Outlined.Tune,
                 title = "Build",
-                trailing = "Phase 0",
+                trailing = "Phase 3",
             )
         }
         Spacer(Modifier.height(28.dp))
+    }
+
+    if (showGoalDialog) {
+        AlertDialog(
+            onDismissRequest = { showGoalDialog = false },
+            containerColor = VellumColors.SurfaceElevated,
+            title = {
+                Text("Daily reading goal", style = MaterialTheme.typography.titleLarge, color = VellumColors.Ivory)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "${goalDraft.roundToInt()} minutes",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = VellumColors.Gold,
+                    )
+                    Slider(
+                        value = goalDraft,
+                        onValueChange = { goalDraft = it },
+                        valueRange = 5f..120f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = VellumColors.Gold,
+                            activeTrackColor = VellumColors.Gold,
+                            inactiveTrackColor = VellumColors.Outline,
+                        ),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.setDailyGoalMinutes(goalDraft.roundToInt())
+                        showGoalDialog = false
+                    },
+                ) {
+                    Text("Save", color = VellumColors.Gold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showGoalDialog = false }) {
+                    Text("Cancel", color = VellumColors.Slate)
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun ProfileStat(value: String, label: String) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleLarge,
+            color = VellumColors.Ivory,
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = VellumColors.Slate,
+        )
     }
 }
 
@@ -147,10 +505,12 @@ private fun SettingRow(
     icon: ImageVector,
     title: String,
     trailing: String,
+    onClick: (() -> Unit)? = null,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -170,7 +530,18 @@ private fun SettingRow(
         Text(
             text = trailing,
             style = MaterialTheme.typography.labelMedium,
-            color = VellumColors.Slate,
+            color = if (onClick != null) VellumColors.Gold else VellumColors.Slate,
         )
     }
 }
+
+@Composable
+private fun profileFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedBorderColor = VellumColors.Gold,
+    unfocusedBorderColor = VellumColors.Outline,
+    focusedTextColor = VellumColors.Ivory,
+    unfocusedTextColor = VellumColors.Ivory,
+    cursorColor = VellumColors.Gold,
+    focusedLabelColor = VellumColors.Gold,
+    unfocusedLabelColor = VellumColors.Slate,
+)

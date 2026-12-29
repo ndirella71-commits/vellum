@@ -5,7 +5,11 @@ import androidx.room.Room
 import com.vellum.reader.core.storage.KeystoreCipher
 import com.vellum.reader.core.util.TimeProvider
 import com.vellum.reader.data.importfile.BookFileImporter
+import com.vellum.reader.data.importfile.reader.CbzReaderEngine
+import com.vellum.reader.data.importfile.reader.EpubReaderEngine
+import com.vellum.reader.data.importfile.reader.PdfReaderEngine
 import com.vellum.reader.data.importfile.reader.ReaderEngineRegistry
+import com.vellum.reader.data.importfile.reader.TxtReaderEngine
 import com.vellum.reader.data.local.VellumDatabase
 import com.vellum.reader.data.provider.BookAvailabilityRepository
 import com.vellum.reader.data.provider.BookCoverRepository
@@ -16,24 +20,33 @@ import com.vellum.reader.data.provider.DefaultBookAvailabilityRepository
 import com.vellum.reader.data.provider.DefaultBookCoverRepository
 import com.vellum.reader.data.provider.DefaultBookMetadataRepository
 import com.vellum.reader.data.provider.DefaultBookSearchRepository
+import com.vellum.reader.data.provider.GoogleBooksProvider
+import com.vellum.reader.data.provider.InternetArchiveProvider
+import com.vellum.reader.data.provider.OpenLibraryProvider
+import com.vellum.reader.data.provider.ProviderHttpClient
 import com.vellum.reader.data.provider.ProviderRegistry
 import com.vellum.reader.data.provider.zlib.DomainProber
 import com.vellum.reader.data.provider.zlib.EncryptedZlibSessionStore
 import com.vellum.reader.data.provider.zlib.HttpTransport
 import com.vellum.reader.data.provider.zlib.OkHttpTransport
+import com.vellum.reader.data.provider.zlib.ZlibDownloadManager
 import com.vellum.reader.data.provider.zlib.ZlibLoginFinalizer
 import com.vellum.reader.data.provider.zlib.ZlibProvider
+import com.vellum.reader.data.provider.zlib.ZlibSessionManager
 import com.vellum.reader.data.provider.zlib.ZlibSessionStore
 import com.vellum.reader.data.repository.DefaultInterestRepository
 import com.vellum.reader.data.repository.DefaultLibraryRepository
 import com.vellum.reader.data.repository.DefaultPreferencesRepository
+import com.vellum.reader.data.repository.DefaultReaderSettingsRepository
 import com.vellum.reader.data.repository.DefaultStatsRepository
 import com.vellum.reader.data.repository.DefaultSummaryRepository
 import com.vellum.reader.data.repository.InterestRepository
 import com.vellum.reader.data.repository.LibraryRepository
 import com.vellum.reader.data.repository.PreferencesRepository
+import com.vellum.reader.data.repository.ReaderSettingsRepository
 import com.vellum.reader.data.repository.StatsRepository
 import com.vellum.reader.data.repository.SummaryRepository
+import com.vellum.reader.data.repository.SummarySeed
 import com.vellum.reader.data.sync.AuthRepository
 import com.vellum.reader.data.sync.DefaultSyncRepository
 import com.vellum.reader.data.sync.SupabaseAuthRepository
@@ -43,16 +56,22 @@ import com.vellum.reader.data.sync.supabase.HttpSupabaseClient
 import com.vellum.reader.data.sync.supabase.NoopSupabaseClient
 import com.vellum.reader.data.sync.supabase.SupabaseClient
 import com.vellum.reader.data.sync.supabase.SupabaseConfig
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
+import java.io.File
 import java.util.UUID
 
 /**
  * Manual dependency graph. One place to see every wiring decision; no DI framework needed
- * for a single-module Phase 0 build.
+ * for a single-module build.
  */
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
     private val clock = TimeProvider.Default
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     val database: VellumDatabase = Room.databaseBuilder(
         appContext,
@@ -76,6 +95,7 @@ class AppContainer(context: Context) {
 
     // Z-Library: device-side only, encrypted per-user session, never synced.
     val zlibSessionStore: ZlibSessionStore = EncryptedZlibSessionStore(appContext, cipher)
+    val zlibSessionManager: ZlibSessionManager = ZlibSessionManager(zlibSessionStore) { localAppUserId }
     val zlibProvider: ZlibProvider = ZlibProvider(
         store = zlibSessionStore,
         transport = transport,
@@ -89,8 +109,24 @@ class AppContainer(context: Context) {
         transport = transport,
         clock = clock,
     )
+    val zlibDownloadManager: ZlibDownloadManager = ZlibDownloadManager(
+        context = appContext,
+        provider = zlibProvider,
+        bookDao = database.bookDao(),
+        authorDao = database.authorDao(),
+        importedFileDao = database.importedFileDao(),
+        httpClient = httpClient,
+        clock = clock,
+    )
 
-    val providerRegistry: ProviderRegistry = ProviderRegistry(listOf(zlibProvider))
+    // Documented catalogue connectors + the approved Z-Library provider.
+    private val providerHttp = ProviderHttpClient(httpClient)
+    val googleBooksProvider = GoogleBooksProvider(providerHttp)
+    val openLibraryProvider = OpenLibraryProvider(providerHttp)
+    val internetArchiveProvider = InternetArchiveProvider(providerHttp)
+    val providerRegistry: ProviderRegistry = ProviderRegistry(
+        listOf(googleBooksProvider, openLibraryProvider, internetArchiveProvider, zlibProvider),
+    )
 
     val bookSearchRepository: BookSearchRepository = DefaultBookSearchRepository(
         registry = providerRegistry,
@@ -110,7 +146,15 @@ class AppContainer(context: Context) {
     val bookAvailabilityRepository: BookAvailabilityRepository =
         DefaultBookAvailabilityRepository(database.importedFileDao())
 
-    val readerEngineRegistry: ReaderEngineRegistry = ReaderEngineRegistry()
+    // Reader engines: TXT, EPUB, PDF, CBZ. CBR/MOBI import but report unsupported for reading.
+    val readerEngineRegistry: ReaderEngineRegistry = ReaderEngineRegistry(
+        listOf(
+            TxtReaderEngine(),
+            EpubReaderEngine(File(appContext.filesDir, "covers")),
+            PdfReaderEngine(),
+            CbzReaderEngine(),
+        ),
+    )
     val bookImportRepository: BookImportRepository = BookFileImporter(
         context = appContext,
         bookDao = database.bookDao(),
@@ -128,9 +172,11 @@ class AppContainer(context: Context) {
         likeDao = database.likeDao(),
         savedBookDao = database.savedBookDao(),
         collectionDao = database.collectionDao(),
+        importedFileDao = database.importedFileDao(),
         clock = clock,
     )
     val preferencesRepository: PreferencesRepository = DefaultPreferencesRepository(database.preferenceDao())
+    val readerSettingsRepository: ReaderSettingsRepository = DefaultReaderSettingsRepository(database.preferenceDao())
     val statsRepository: StatsRepository = DefaultStatsRepository(database.statDao(), clock)
     val summaryRepository: SummaryRepository = DefaultSummaryRepository(database.summaryDao())
     val interestRepository: InterestRepository = DefaultInterestRepository(database.interestDao())
@@ -145,6 +191,10 @@ class AppContainer(context: Context) {
     init {
         if (supabaseConfig.isConfigured) {
             SyncScheduler.schedule(appContext)
+        }
+        appScope.launch {
+            zlibSessionManager.refresh()
+            summaryRepository.seedIfEmpty(SummarySeed.summaries)
         }
     }
 }

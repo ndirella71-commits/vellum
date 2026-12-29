@@ -1,5 +1,6 @@
 package com.vellum.reader.data.importfile.reader
 
+import com.vellum.reader.domain.model.ReaderDocument
 import com.vellum.reader.domain.model.ReaderFormat
 
 /** A local file ready to be opened by a format-specific engine. */
@@ -19,17 +20,11 @@ data class ExtractedMetadata(
     val pageCount: Int? = null,
 )
 
-/** Rendering-engine abstraction. Phase 3 registers EPUB/PDF/etc. implementations. */
+/** Rendering-engine abstraction. Each format supplies its own parser. */
 interface ReaderEngine {
     val format: ReaderFormat
     suspend fun extractMetadata(source: BookSource): ExtractedMetadata?
-    suspend fun open(source: BookSource): ReaderSession
-}
-
-interface ReaderSession {
-    val totalPages: Int?
-    suspend fun currentPosition(): String?
-    suspend fun close()
+    suspend fun loadDocument(source: BookSource): ReaderDocument
 }
 
 class ReaderEngineRegistry(initial: List<ReaderEngine> = emptyList()) {

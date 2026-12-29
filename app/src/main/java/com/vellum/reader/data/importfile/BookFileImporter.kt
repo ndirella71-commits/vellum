@@ -119,6 +119,7 @@ class BookFileImporter(
                 formats = listOf(format.extension),
                 size = formatSize(bytesCopied),
                 sha256 = sha256,
+                coverUrl = extracted?.coverPath,
                 description = extracted?.description,
                 availability = BookAvailability(metadata = true, locallyImported = true),
                 license = "local",

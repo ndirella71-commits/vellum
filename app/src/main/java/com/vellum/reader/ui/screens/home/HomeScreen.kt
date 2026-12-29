@@ -2,6 +2,7 @@ package com.vellum.reader.ui.screens.home
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,9 +21,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowForward
-import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.outlined.MenuBook
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -43,25 +46,40 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.vellum.reader.di.AppContainer
 import com.vellum.reader.ui.components.BookCover
 import com.vellum.reader.ui.components.GlassCard
+import com.vellum.reader.ui.components.GlassPill
+import com.vellum.reader.ui.components.GoldButton
+import com.vellum.reader.ui.components.IconCircleButton
 import com.vellum.reader.ui.components.SectionHeader
 import com.vellum.reader.ui.components.StatRing
 import com.vellum.reader.ui.theme.PlayfairFamily
 import com.vellum.reader.ui.theme.VellumColors
 import com.vellum.reader.ui.theme.VellumSpacing
 import java.util.Calendar
+import kotlin.math.roundToInt
 
 @Composable
 fun HomeScreen(
     container: AppContainer,
     onOpenLibrary: () -> Unit,
     onOpenDiscover: () -> Unit,
+    onOpenProfile: () -> Unit,
+    onOpenSummaries: () -> Unit,
+    onOpenBook: (String) -> Unit,
+    onOpenReader: (String) -> Unit,
+    onOpenSummary: (String) -> Unit,
 ) {
     val viewModel: HomeViewModel = viewModel(
         factory = viewModelFactory {
-            initializer { HomeViewModel(container.libraryRepository) }
+            initializer {
+                HomeViewModel(
+                    libraryRepository = container.libraryRepository,
+                    statsRepository = container.statsRepository,
+                    summaryRepository = container.summaryRepository,
+                )
+            }
         },
     )
-    val importedBooks by viewModel.importedBooks.collectAsStateWithLifecycle()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
     val hour = remember { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
     val greeting = when {
         hour < 12 -> "Good morning"
@@ -90,6 +108,18 @@ fun HomeScreen(
                 color = VellumColors.Gold,
                 letterSpacing = 2.sp,
             )
+            Spacer(Modifier.weight(1f))
+            IconCircleButton(
+                icon = Icons.Outlined.Search,
+                contentDescription = "Search",
+                onClick = onOpenDiscover,
+            )
+            Spacer(Modifier.width(10.dp))
+            IconCircleButton(
+                icon = Icons.Outlined.Settings,
+                contentDescription = "Profile and settings",
+                onClick = onOpenProfile,
+            )
         }
         Spacer(Modifier.height(14.dp))
         Text(
@@ -112,28 +142,94 @@ fun HomeScreen(
         )
 
         Spacer(Modifier.height(20.dp))
-        GlassCard(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                StatRing(percent = 0f)
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Continue Reading",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = VellumColors.Gold,
+        val continueReading = state.continueReading
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                if (continueReading != null) {
+                    if (continueReading.book.availability.locallyImported) {
+                        onOpenReader(continueReading.book.id)
+                    } else {
+                        onOpenBook(continueReading.book.id)
+                    }
+                } else {
+                    onOpenDiscover()
+                }
+            },
+        ) {
+            if (continueReading != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    StatRing(percent = continueReading.progress.percent)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Continue Reading",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = VellumColors.Gold,
+                        )
+                        Text(
+                            text = continueReading.book.title,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = VellumColors.Ivory,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = continueReading.book.authors.firstOrNull() ?: "Unknown author",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = VellumColors.Slate,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        GlassPill {
+                            val pageText = if (continueReading.progress.totalPages > 0) {
+                                "Page ${continueReading.progress.currentPage + 1} / ${continueReading.progress.totalPages}"
+                            } else {
+                                "${(continueReading.progress.percent * 100).roundToInt()}% read"
+                            }
+                            Text(
+                                text = pageText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = VellumColors.IvoryMuted,
+                            )
+                        }
+                    }
+                    BookCover(
+                        title = continueReading.book.title,
+                        author = continueReading.book.authors.firstOrNull(),
+                        coverUrl = continueReading.book.coverUrl,
+                        modifier = Modifier
+                            .width(58.dp)
+                            .height(84.dp),
+                        shape = RoundedCornerShape(8.dp),
                     )
-                    Text(
-                        text = "Nothing in progress yet",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = VellumColors.Ivory,
-                    )
-                    Text(
-                        text = "Open a book to start your first chapter.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = VellumColors.Slate,
-                    )
+                }
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    StatRing(percent = 0f)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Continue Reading",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = VellumColors.Gold,
+                        )
+                        Text(
+                            text = "Nothing in progress yet",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = VellumColors.Ivory,
+                        )
+                        Text(
+                            text = "Find your next book and start a chapter.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = VellumColors.Slate,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        GoldButton(text = "Discover books", onClick = onOpenDiscover)
+                    }
                 }
             }
         }
@@ -144,7 +240,7 @@ fun HomeScreen(
             actionLabel = "See all",
             onAction = onOpenLibrary,
         )
-        if (importedBooks.isEmpty()) {
+        if (state.libraryBooks.isEmpty()) {
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Text(
                     text = "No books yet",
@@ -152,16 +248,21 @@ fun HomeScreen(
                     color = VellumColors.Ivory,
                 )
                 Text(
-                    text = "Import a file from Library to see it here.",
+                    text = "Search the catalogue or import a file from Library.",
                     style = MaterialTheme.typography.bodySmall,
                     color = VellumColors.Slate,
-                    modifier = Modifier.padding(top = 4.dp),
+                    modifier = Modifier.padding(top = 4.dp, bottom = 10.dp),
                 )
+                GoldButton(text = "Import a book", onClick = onOpenLibrary)
             }
         } else {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(importedBooks, key = { it.id }) { book ->
-                    Column(modifier = Modifier.width(104.dp)) {
+                items(state.libraryBooks, key = { it.id }) { book ->
+                    Column(
+                        modifier = Modifier
+                            .width(104.dp)
+                            .clickable { onOpenBook(book.id) },
+                    ) {
                         BookCover(
                             title = book.title,
                             author = book.authors.firstOrNull(),
@@ -213,12 +314,12 @@ fun HomeScreen(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "0 Days",
+                        text = "${state.streakDays} ${if (state.streakDays == 1) "Day" else "Days"}",
                         style = MaterialTheme.typography.titleLarge,
                         color = VellumColors.Ivory,
                     )
                     Text(
-                        text = "Start reading to build your streak.",
+                        text = if (state.streakDays > 0) "Keep going! You're on fire." else "Start reading to build your streak.",
                         style = MaterialTheme.typography.bodySmall,
                         color = VellumColors.Slate,
                     )
@@ -229,7 +330,7 @@ fun HomeScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun").forEach { day ->
+                state.weekDays.forEach { day ->
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -238,11 +339,27 @@ fun HomeScreen(
                             modifier = Modifier
                                 .size(22.dp)
                                 .clip(RoundedCornerShape(50))
-                                .background(VellumColors.SurfaceElevated)
-                                .border(1.dp, VellumColors.Outline, RoundedCornerShape(50)),
-                        )
+                                .background(
+                                    if (day.active) VellumColors.Gold else VellumColors.SurfaceElevated,
+                                )
+                                .border(
+                                    1.dp,
+                                    if (day.active) VellumColors.GoldBright else VellumColors.Outline,
+                                    RoundedCornerShape(50),
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (day.active) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Check,
+                                    contentDescription = null,
+                                    tint = VellumColors.Ink,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
+                        }
                         Text(
-                            text = day,
+                            text = day.label,
                             style = MaterialTheme.typography.labelSmall,
                             color = VellumColors.Slate,
                         )
@@ -255,39 +372,84 @@ fun HomeScreen(
         SectionHeader(
             title = "Recommended for You",
             actionLabel = "See all",
-            onAction = onOpenDiscover,
+            onAction = onOpenSummaries,
         )
-        GlassCard(
-            modifier = Modifier.fillMaxWidth(),
-            onClick = onOpenDiscover,
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+        val featured = state.featuredSummary
+        if (featured != null) {
+            GlassCard(
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { onOpenSummary(featured.id) },
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.AutoAwesome,
-                    contentDescription = null,
-                    tint = VellumColors.Gold,
-                    modifier = Modifier.size(22.dp),
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Recommendations arrive in Phase 2",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = VellumColors.Ivory,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    BookCover(
+                        title = featured.title,
+                        author = featured.author,
+                        coverUrl = featured.coverUrl,
+                        modifier = Modifier
+                            .width(64.dp)
+                            .height(92.dp),
+                        shape = RoundedCornerShape(8.dp),
                     )
-                    Text(
-                        text = "Catalogue connectors and personalised picks are next on the roadmap.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = VellumColors.Slate,
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = featured.title,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = VellumColors.Ivory,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = featured.author ?: "Unknown author",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = VellumColors.Slate,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = featured.headline,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = VellumColors.IvoryMuted,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            featured.category?.let { category ->
+                                GlassPill {
+                                    Text(
+                                        text = category,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = VellumColors.Gold,
+                                    )
+                                }
+                            }
+                            featured.readTimeMinutes?.let { minutes ->
+                                GlassPill {
+                                    Text(
+                                        text = "$minutes min",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = VellumColors.IvoryMuted,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Icon(
+                        imageVector = Icons.Outlined.ArrowForward,
+                        contentDescription = null,
+                        tint = VellumColors.Gold,
+                        modifier = Modifier.size(18.dp),
                     )
                 }
-                Icon(
-                    imageVector = Icons.Outlined.ArrowForward,
-                    contentDescription = null,
-                    tint = VellumColors.Gold,
-                    modifier = Modifier.size(18.dp),
+            }
+        } else {
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "Summaries are loading…",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = VellumColors.Slate,
                 )
             }
         }

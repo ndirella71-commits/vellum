@@ -5,7 +5,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.vellum.reader.data.provider.BookImportRepository
 import com.vellum.reader.data.repository.LibraryRepository
+import com.vellum.reader.data.repository.PreferencesRepository
+import com.vellum.reader.data.repository.StatsRepository
 import com.vellum.reader.domain.model.Book
+import com.vellum.reader.domain.model.Collection
 import com.vellum.reader.domain.model.ImportResult
 import com.vellum.reader.domain.model.ReadingProgress
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,32 +24,67 @@ data class LibraryUiState(
     val progress: Map<String, ReadingProgress> = emptyMap(),
     val likedIds: Set<String> = emptySet(),
     val savedIds: Set<String> = emptySet(),
+    val collections: List<Collection> = emptyList(),
+    val collectionCounts: Map<String, Int> = emptyMap(),
+    val totalReadingSeconds: Long = 0L,
+    val booksFinished: Int = 0,
+    val dailyGoalBooks: Int = 24,
+    val importing: Boolean = false,
+    val message: String? = null,
+)
+
+private data class LibraryExtras(
+    val counts: Map<String, Int>,
+    val seconds: Long,
+    val finished: Int,
+    val goal: Int,
 )
 
 class LibraryViewModel(
     private val bookImportRepository: BookImportRepository,
-    libraryRepository: LibraryRepository,
+    private val libraryRepository: LibraryRepository,
+    private val preferencesRepository: PreferencesRepository,
+    statsRepository: StatsRepository,
 ) : ViewModel() {
 
-    val uiState: StateFlow<LibraryUiState> = combine(
-        bookImportRepository.observeImportedBooks(),
+    private val base = combine(
+        libraryRepository.observeBooks(),
         libraryRepository.observeAllProgress(),
         libraryRepository.observeLikedIds(),
         libraryRepository.observeSavedIds(),
-    ) { books, progress, liked, saved ->
+        libraryRepository.observeCollections(),
+    ) { books, progress, liked, saved, collections ->
         LibraryUiState(
             books = books,
             progress = progress.associateBy { it.bookId },
             likedIds = liked,
             savedIds = saved,
+            collections = collections,
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryUiState())
+    }
+
+    private val extras = combine(
+        libraryRepository.observeCollectionCounts(),
+        libraryRepository.observeTotalReadingSeconds(),
+        statsRepository.observeTotalBooksFinished(),
+        preferencesRepository.observe(),
+    ) { counts, seconds, finished, prefs ->
+        LibraryExtras(counts = counts, seconds = seconds, finished = finished, goal = prefs.dailyGoalBooks)
+    }
 
     private val _importing = MutableStateFlow(false)
-    val importing: StateFlow<Boolean> = _importing.asStateFlow()
-
     private val _message = MutableStateFlow<String?>(null)
-    val message: StateFlow<String?> = _message.asStateFlow()
+
+    val uiState: StateFlow<LibraryUiState> = combine(base, extras, _importing, _message) { state, extra, importing, message ->
+        state.copy(
+            collectionCounts = extra.counts,
+            totalReadingSeconds = extra.seconds,
+            booksFinished = extra.finished,
+            dailyGoalBooks = extra.goal,
+            importing = importing,
+            message = message,
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryUiState())
 
     fun import(uri: Uri) {
         viewModelScope.launch {
@@ -57,6 +95,36 @@ class LibraryViewModel(
             }
             _importing.value = false
         }
+    }
+
+    fun createCollection(name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch {
+            libraryRepository.createCollection(trimmed)
+            _message.value = "Collection \"$trimmed\" created."
+        }
+    }
+
+    fun deleteCollection(id: String) {
+        viewModelScope.launch {
+            libraryRepository.deleteCollection(id)
+            _message.value = "Collection deleted."
+        }
+    }
+
+    fun setGoal(books: Int) {
+        viewModelScope.launch { preferencesRepository.setDailyGoalBooks(books.coerceIn(1, 200)) }
+    }
+
+    fun toggleLike(bookId: String) {
+        val liked = bookId in uiState.value.likedIds
+        viewModelScope.launch { libraryRepository.setLiked(bookId, !liked) }
+    }
+
+    fun toggleSaved(bookId: String) {
+        val saved = bookId in uiState.value.savedIds
+        viewModelScope.launch { libraryRepository.setSaved(bookId, !saved) }
     }
 
     fun clearMessage() {
