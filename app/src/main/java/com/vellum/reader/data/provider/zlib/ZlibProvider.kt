@@ -162,6 +162,9 @@ class ZlibProvider(
         ZlibConstants.HEADER_USER_ID to session.remixUserId,
         ZlibConstants.HEADER_USER_KEY to session.remixUserKey,
         ZlibConstants.HEADER_USER_AGENT to ZlibConstants.USER_AGENT_MOBILE,
+        "Accept" to "application/json",
+        "Cookie" to "${ZlibConstants.COOKIE_USER_ID}=${session.remixUserId}; " +
+            "${ZlibConstants.COOKIE_USER_KEY}=${session.remixUserKey}",
     )
 
     private fun isAuthFailure(body: String): Boolean =
@@ -194,10 +197,16 @@ class ZlibProvider(
 
     private suspend fun getJson(session: ZlibSession, path: String): String {
         val url = session.publicDomain.trimEnd('/') + path
-        val response = try {
-            transport.get(url, authHeaders(session), ZlibConstants.REQUEST_TIMEOUT_MS)
-        } catch (e: Exception) {
-            throw ZlibNetworkException("Z-Library request failed", e)
+        var response = requestJson(url, authHeaders(session))
+        // Some mirrors reject the remix headers and only accept the session cookies.
+        if (!response.isSuccessful && response.code in 400..403 && !isAuthFailure(response.body)) {
+            val cookieOnly = mapOf(
+                ZlibConstants.HEADER_USER_AGENT to ZlibConstants.USER_AGENT_MOBILE,
+                "Accept" to "application/json",
+                "Cookie" to "${ZlibConstants.COOKIE_USER_ID}=${session.remixUserId}; " +
+                    "${ZlibConstants.COOKIE_USER_KEY}=${session.remixUserKey}",
+            )
+            response = requestJson(url, cookieOnly)
         }
         if (response.isServerError) throw ZlibNetworkException("Z-Library server error ${response.code}")
         if (isAuthFailure(response.body)) {
@@ -207,6 +216,12 @@ class ZlibProvider(
         if (!response.isSuccessful) throw ZlibProtocolException("Z-Library returned HTTP ${response.code}")
         touchValidated(session)
         return response.body
+    }
+
+    private suspend fun requestJson(url: String, headers: Map<String, String>): HttpResponse = try {
+        transport.get(url, headers, ZlibConstants.REQUEST_TIMEOUT_MS)
+    } catch (e: Exception) {
+        throw ZlibNetworkException("Z-Library request failed", e)
     }
 
     private fun parseBooks(body: String): List<Book> {

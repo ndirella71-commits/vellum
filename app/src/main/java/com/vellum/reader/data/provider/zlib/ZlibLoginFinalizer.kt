@@ -9,6 +9,12 @@ sealed interface ZlibFinalizeResult {
     data class Failed(val message: String) : ZlibFinalizeResult
 }
 
+private data class ProfileData(
+    val downloadsLimit: Int,
+    val downloadsToday: Int,
+    val email: String,
+)
+
 /**
  * Post-login finalisation: probe domains, seed quota from the profile endpoint, ask for the
  * personal domain when missing, then write the encrypted session.
@@ -23,6 +29,7 @@ class ZlibLoginFinalizer(
         appUserId: String,
         cookies: Map<String, String>,
         personalDomain: String?,
+        loginUrl: String? = null,
     ): ZlibFinalizeResult {
         val remixUserId = cookies[ZlibConstants.COOKIE_USER_ID].orEmpty()
         val remixUserKey = cookies[ZlibConstants.COOKIE_USER_KEY].orEmpty()
@@ -30,50 +37,35 @@ class ZlibLoginFinalizer(
             return ZlibFinalizeResult.Failed("Login cookies were not captured.")
         }
 
-        val publicDomain = prober.probePublicDomain()
+        val loginHost = loginUrl?.let { baseUrlOf(it) }
+        val publicCandidates = buildList {
+            if (loginHost != null) add(loginHost)
+            addAll(ZlibConstants.PUBLIC_DOMAIN_CANDIDATES)
+        }.distinct()
+        val publicDomain = prober.probePublicDomain(publicCandidates)
+            ?: loginHost
             ?: return ZlibFinalizeResult.Failed("No healthy Z-Library EAPI domain was found.")
         // Reader hosts are optional at login: a missing one must not block the session.
         // readerUrl() re-probes lazily when the zero-quota reader is actually opened.
         val readerDomain = prober.probeReaderDomain().orEmpty()
 
-        val headers = mapOf(
-            ZlibConstants.HEADER_USER_ID to remixUserId,
-            ZlibConstants.HEADER_USER_KEY to remixUserKey,
-            ZlibConstants.HEADER_USER_AGENT to ZlibConstants.USER_AGENT_MOBILE,
-        )
-        val profile = try {
-            transport.get(
-                publicDomain.trimEnd('/') + ZlibConstants.PATH_PROFILE,
-                headers,
-                ZlibConstants.REQUEST_TIMEOUT_MS,
-            )
-        } catch (_: Exception) {
-            return ZlibFinalizeResult.Failed("Could not read your Z-Library profile.")
-        }
-        if (!profile.isSuccessful) {
-            return ZlibFinalizeResult.Failed("Z-Library profile request failed (HTTP ${profile.code}).")
-        }
+        val profile = fetchProfile(publicDomain, remixUserId, remixUserKey)
+            ?: loginHost?.takeIf { it != publicDomain }?.let { fetchProfile(it, remixUserId, remixUserKey) }
 
-        val root = runCatching { JSONObject(profile.body) }.getOrNull()
-        val user = root?.optJSONObject(ZlibConstants.RESPONSE_USER) ?: root
-        val limit = user?.optInt(ZlibConstants.RESPONSE_DOWNLOADS_LIMIT, 0) ?: 0
-        val used = user?.optInt(ZlibConstants.RESPONSE_DOWNLOADS_TODAY, 0) ?: 0
-        val email = user?.optString("email").orEmpty()
         val now = clock.nowMs()
         val normalizedPersonal = normalizeDomain(personalDomain)
-
         val session = ZlibSession(
             appUserId = appUserId,
             remixUserId = remixUserId,
             remixUserKey = remixUserKey,
-            email = email,
+            email = profile?.email.orEmpty(),
             personalDomain = normalizedPersonal.orEmpty(),
             publicDomain = publicDomain,
             readerDomain = readerDomain,
-            downloadsLimit = limit,
-            downloadsUsed = used,
+            downloadsLimit = profile?.downloadsLimit ?: 0,
+            downloadsUsed = profile?.downloadsToday ?: 0,
             capturedAt = now,
-            lastQuotaRefreshAt = now,
+            lastQuotaRefreshAt = if (profile != null) now else 0L,
             lastValidatedAt = now,
             expiresAt = null,
         )
@@ -83,6 +75,48 @@ class ZlibLoginFinalizer(
         }
         store.save(session)
         return ZlibFinalizeResult.Complete(session)
+    }
+
+    /**
+     * The EAPI accepts remix credentials either as headers or as cookies depending on the
+     * mirror/version; try headers first, then headers + cookie, then cookie only, then query.
+     */
+    private suspend fun fetchProfile(
+        domain: String,
+        remixUserId: String,
+        remixUserKey: String,
+    ): ProfileData? {
+        val base = domain.trimEnd('/') + ZlibConstants.PATH_PROFILE
+        val cookie = "${ZlibConstants.COOKIE_USER_ID}=$remixUserId; ${ZlibConstants.COOKIE_USER_KEY}=$remixUserKey"
+        val headerSet = mapOf(
+            ZlibConstants.HEADER_USER_ID to remixUserId,
+            ZlibConstants.HEADER_USER_KEY to remixUserKey,
+            ZlibConstants.HEADER_USER_AGENT to ZlibConstants.USER_AGENT_MOBILE,
+            "Accept" to "application/json",
+        )
+        val attempts = listOf(
+            base to headerSet,
+            base to headerSet + ("Cookie" to cookie),
+            base to mapOf(
+                ZlibConstants.HEADER_USER_AGENT to ZlibConstants.USER_AGENT_MOBILE,
+                "Accept" to "application/json",
+                "Cookie" to cookie,
+            ),
+            "$base?remix_userid=$remixUserId&remix_userkey=$remixUserKey" to headerSet,
+        )
+        for ((url, headers) in attempts) {
+            val response = runCatching {
+                transport.get(url, headers, ZlibConstants.REQUEST_TIMEOUT_MS)
+            }.getOrNull() ?: continue
+            if (!response.isSuccessful) continue
+            val root = runCatching { JSONObject(response.body) }.getOrNull() ?: continue
+            val user = root.optJSONObject(ZlibConstants.RESPONSE_USER) ?: root
+            val limit = user.optInt(ZlibConstants.RESPONSE_DOWNLOADS_LIMIT, root.optInt(ZlibConstants.RESPONSE_DOWNLOADS_LIMIT, 0))
+            val used = user.optInt(ZlibConstants.RESPONSE_DOWNLOADS_TODAY, root.optInt(ZlibConstants.RESPONSE_DOWNLOADS_TODAY, 0))
+            val email = user.optString("email").ifBlank { root.optString("email") }
+            return ProfileData(downloadsLimit = limit, downloadsToday = used, email = email)
+        }
+        return null
     }
 
     companion object {
@@ -98,6 +132,16 @@ class ZlibLoginFinalizer(
             val withoutTrailing = withScheme.trimEnd('/')
             val host = withoutTrailing.substringAfter("://").substringBefore('/')
             return if (host.isBlank() || !host.contains('.')) null else withoutTrailing
+        }
+
+        /** Scheme + host of a URL, e.g. https://z-library.bz from a login page URL. */
+        fun baseUrlOf(url: String?): String? {
+            val trimmed = url?.trim().orEmpty()
+            if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) return null
+            val scheme = trimmed.substringBefore("://")
+            val host = trimmed.substringAfter("://").substringBefore('/').substringBefore('?').substringBefore('#')
+            if (host.isBlank() || !host.contains('.')) return null
+            return "$scheme://$host"
         }
     }
 }

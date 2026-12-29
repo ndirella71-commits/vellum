@@ -338,3 +338,10 @@ Workflow: `.github/workflows/android.yml`
 - Root cause of "No healthy Z-Library reader domain was found": OkHttp's default `okhttp/4.12.0` User-Agent is rejected with HTTP 403 by Cloudflare on the reader hosts, so the HEAD probe failed even though the domain was healthy. `DomainProber` now sends the static mobile User-Agent on every probe (public and reader), and accepts 2xx/3xx for the reader HEAD.
 - A missing reader host no longer blocks login: `ZlibLoginFinalizer` saves the session with an empty `readerDomain` and `ZlibProvider.readerUrl()` re-probes lazily when the online reader is opened.
 - Tests: probes carry the mobile UA; reader probe accepts redirects and rejects 403.
+
+### 0.5.2 — Z-Library profile HTTP 400 fix
+- Root cause: some mirrors reject the `remix-userid` / `remix-userkey` headers on `/eapi/user/profile` with HTTP 400 and expect the session as cookies.
+- `ZlibLoginFinalizer` now tries four auth shapes on the profile endpoint: headers, headers + cookie, cookie only, and query params. It also probes the EAPI host that served the login page first, and falls back to the login host if the probe fails.
+- A failed profile no longer blocks login: the session is saved with `downloadsLimit = 0` / `downloadsUsed = 0` and quota is refreshed lazily by `ZlibProvider.quota()`.
+- `ZlibProvider` sends both headers and cookies on every authenticated call and retries with cookie-only auth on 400/401/403.
+- Tests: `ZlibLoginFinalizerTest` (header auth, cookie fallback, completion without reader host/profile, base URL extraction).

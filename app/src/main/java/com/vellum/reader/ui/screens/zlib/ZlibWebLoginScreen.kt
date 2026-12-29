@@ -94,7 +94,7 @@ fun ZlibWebLoginScreen(
         phase = LoginPhase.Finalizing
         errorMessage = null
         scope.launch {
-            when (val result = finalizer.finalize(appUserId, cookies, personalDomain)) {
+            when (val result = finalizer.finalize(appUserId, cookies, personalDomain, loginUrl = currentUrl)) {
                 is ZlibFinalizeResult.Complete -> {
                     phase = LoginPhase.Done
                     onComplete(result.session)
