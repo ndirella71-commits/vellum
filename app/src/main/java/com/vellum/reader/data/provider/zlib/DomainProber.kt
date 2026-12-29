@@ -11,13 +11,19 @@ class DomainProber(
     private val transport: HttpTransport,
     private val timeoutMs: Long = ZlibConstants.PROBE_TIMEOUT_MS,
 ) {
+    // Cloudflare rejects OkHttp's default UA with 403 on the reader hosts, so every probe
+    // carries the same static mobile UA the WebView uses.
+    private val probeHeaders = mapOf(
+        ZlibConstants.HEADER_USER_AGENT to ZlibConstants.USER_AGENT_MOBILE,
+    )
+
     suspend fun probePublicDomain(
         candidates: List<String> = ZlibConstants.PUBLIC_DOMAIN_CANDIDATES,
     ): String? {
         for (candidate in candidates) {
             val base = candidate.trimEnd('/')
             val response = runCatching {
-                transport.get(base + ZlibConstants.PATH_DOMAINS, timeoutMs = timeoutMs)
+                transport.get(base + ZlibConstants.PATH_DOMAINS, probeHeaders, timeoutMs)
             }.getOrNull() ?: continue
             if (response.code == 200 && hasDomainsField(response.body)) return base
         }
@@ -30,9 +36,9 @@ class DomainProber(
         for (candidate in candidates) {
             val base = candidate.trimEnd('/')
             val response = runCatching {
-                transport.head(base, timeoutMs = timeoutMs)
+                transport.head(base, probeHeaders, timeoutMs)
             }.getOrNull() ?: continue
-            if (response.code == 200) return base
+            if (response.code in 200..399) return base
         }
         return null
     }

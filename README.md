@@ -333,3 +333,8 @@ Workflow: `.github/workflows/android.yml`
 - **Z-Library login fixed.** The WebView now loads the direct login page `https://z-library.bz/login` (falling back through `z-library.ec/login`, `z-lib.gs/login`, `z-lib.fm/login` on main-frame error) instead of the homepage modal, and `z-library.bz` is first in the public-domain candidate list. Cloudflare's "Ignore & Proceed" is still clicked automatically; cookie polling and IME padding remain.
 - **Summary "Read Full Book"** downloads the Project Gutenberg EPUB (TXT fallback) into app storage and opens it in the built-in reader.
 - **New tests:** `BookContentServiceTest` (archive id extraction, Gutenberg ids).
+
+### 0.5.1 — Z-Library login completion fix
+- Root cause of "No healthy Z-Library reader domain was found": OkHttp's default `okhttp/4.12.0` User-Agent is rejected with HTTP 403 by Cloudflare on the reader hosts, so the HEAD probe failed even though the domain was healthy. `DomainProber` now sends the static mobile User-Agent on every probe (public and reader), and accepts 2xx/3xx for the reader HEAD.
+- A missing reader host no longer blocks login: `ZlibLoginFinalizer` saves the session with an empty `readerDomain` and `ZlibProvider.readerUrl()` re-probes lazily when the online reader is opened.
+- Tests: probes carry the mobile UA; reader probe accepts redirects and rejects 403.

@@ -32,8 +32,9 @@ class ZlibLoginFinalizer(
 
         val publicDomain = prober.probePublicDomain()
             ?: return ZlibFinalizeResult.Failed("No healthy Z-Library EAPI domain was found.")
-        val readerDomain = prober.probeReaderDomain()
-            ?: return ZlibFinalizeResult.Failed("No healthy Z-Library reader domain was found.")
+        // Reader hosts are optional at login: a missing one must not block the session.
+        // readerUrl() re-probes lazily when the zero-quota reader is actually opened.
+        val readerDomain = prober.probeReaderDomain().orEmpty()
 
         val headers = mapOf(
             ZlibConstants.HEADER_USER_ID to remixUserId,

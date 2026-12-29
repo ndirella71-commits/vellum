@@ -13,16 +13,20 @@ private class FakeTransport(
 ) : HttpTransport {
     val getCalls = mutableListOf<String>()
     val headCalls = mutableListOf<String>()
+    val getHeaders = mutableListOf<Map<String, String>>()
+    val headHeaders = mutableListOf<Map<String, String>>()
     var lastTimeoutMs: Long = -1L
 
     override suspend fun get(url: String, headers: Map<String, String>, timeoutMs: Long): HttpResponse {
         getCalls += url
+        getHeaders += headers
         lastTimeoutMs = timeoutMs
         return getResponses[url] ?: throw IOException("no route")
     }
 
     override suspend fun head(url: String, headers: Map<String, String>, timeoutMs: Long): HttpResponse {
         headCalls += url
+        headHeaders += headers
         lastTimeoutMs = timeoutMs
         return headResponses[url] ?: throw IOException("no route")
     }
@@ -109,14 +113,54 @@ class DomainProberTest {
     }
 
     @Test
-    fun `reader probe returns null when nothing answers 200`() = runTest {
+    fun `reader probe returns null when every candidate fails`() = runTest {
         val transport = FakeTransport(
-            headResponses = mapOf("https://reader.a.example" to HttpResponse(302, "")),
+            headResponses = mapOf("https://reader.a.example" to HttpResponse(500, "")),
         )
         val prober = DomainProber(transport)
 
         assertNull(prober.probeReaderDomain(listOf("https://reader.a.example", "https://reader.b.example")))
         assertTrue(transport.headCalls.size == 2)
+    }
+
+    @Test
+    fun `probes always send the static mobile user agent`() = runTest {
+        val transport = FakeTransport(
+            getResponses = mapOf(
+                "https://a.example/eapi/info/domains" to HttpResponse(200, """{"domains":[]}"""),
+            ),
+            headResponses = mapOf("https://reader.a.example" to HttpResponse(200, "")),
+        )
+        val prober = DomainProber(transport)
+        prober.probePublicDomain(listOf("https://a.example"))
+        prober.probeReaderDomain(listOf("https://reader.a.example"))
+
+        assertEquals(
+            ZlibConstants.USER_AGENT_MOBILE,
+            transport.getHeaders.first()[ZlibConstants.HEADER_USER_AGENT],
+        )
+        assertEquals(
+            ZlibConstants.USER_AGENT_MOBILE,
+            transport.headHeaders.first()[ZlibConstants.HEADER_USER_AGENT],
+        )
+    }
+
+    @Test
+    fun `reader probe accepts redirect responses`() = runTest {
+        val transport = FakeTransport(
+            headResponses = mapOf("https://reader.a.example" to HttpResponse(302, "")),
+        )
+        val prober = DomainProber(transport)
+        assertEquals("https://reader.a.example", prober.probeReaderDomain(listOf("https://reader.a.example")))
+    }
+
+    @Test
+    fun `reader probe rejects 403`() = runTest {
+        val transport = FakeTransport(
+            headResponses = mapOf("https://reader.a.example" to HttpResponse(403, "")),
+        )
+        val prober = DomainProber(transport)
+        assertNull(prober.probeReaderDomain(listOf("https://reader.a.example")))
     }
 
     @Test

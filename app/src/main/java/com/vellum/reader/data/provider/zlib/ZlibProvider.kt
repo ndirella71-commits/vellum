@@ -141,7 +141,9 @@ class ZlibProvider(
         if (session.isExpired) throw ZlibAuthException()
         if (session.readerDomain.isBlank()) {
             val healthy = prober.probeReaderDomain()
-                ?: throw ZlibNetworkException("No healthy Z-Library reader domain.")
+                ?: throw ZlibNetworkException(
+                    "The Z-Library online reader is unreachable right now. Use Download & Read instead.",
+                )
             session = session.copy(readerDomain = healthy)
             store.save(session)
         }
