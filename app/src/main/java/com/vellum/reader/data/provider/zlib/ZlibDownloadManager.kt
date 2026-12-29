@@ -47,6 +47,7 @@ class ZlibDownloadManager(
     private val importedFileDao: ImportedFileDao,
     private val httpClient: OkHttpClient = OkHttpClient(),
     private val vault: VellumVault? = null,
+    private val anonymousQuota: ZlibAnonymousQuota? = null,
     private val clock: TimeProvider = TimeProvider.Default,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
@@ -210,9 +211,15 @@ class ZlibDownloadManager(
                     importedAt = now,
                 ),
             )
-            // Count the completed download against this user's session budget.
-            store.update(appUserIdProvider()) { session ->
-                session.copy(downloadsUsed = session.downloadsUsed + 1)
+            // Count the completed download against the signed-in session budget, or the local
+            // anonymous (no-login) free allowance when there is no active session.
+            val activeSession = store.load(appUserIdProvider())?.takeIf { !it.isExpired }
+            if (activeSession != null) {
+                store.update(appUserIdProvider()) { session ->
+                    session.copy(downloadsUsed = session.downloadsUsed + 1)
+                }
+            } else {
+                anonymousQuota?.increment()
             }
             onProgress(1f)
             DownloadResult.Success(localPath = target.absolutePath, format = format)

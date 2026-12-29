@@ -10,16 +10,20 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Z-Library EAPI provider. Every call originates on the device with the user's own
- * encrypted session; nothing here touches Supabase or any backend.
+ * Z-Library EAPI provider. Every call originates on the device; nothing here touches Supabase
+ * or any backend.
  *
- * Login is handled by ZlibAuthRepository. This class never calls /eapi/user/login.
+ * Z-Library works without an account: search, book details and a small number of free daily
+ * downloads are available anonymously. When a session exists it is sent on every request for
+ * the user's higher quota; an expired session is cleared and the request retried anonymously.
+ * Login itself is handled by ZlibAuthRepository; this class never calls /eapi/user/login.
  */
 class ZlibProvider(
     private val store: ZlibSessionStore,
     private val transport: HttpTransport,
     private val prober: DomainProber,
     private val appUserIdProvider: suspend () -> String,
+    private val anonymousQuota: ZlibAnonymousQuota? = null,
     private val clock: TimeProvider = TimeProvider.Default,
 ) : BookProvider {
 
@@ -35,7 +39,7 @@ class ZlibProvider(
         yearFrom: Int?,
         yearTo: Int?,
         order: String?,
-    ): List<Book> = withPublicDomain { session ->
+    ): List<Book> = withDomain { session, domain ->
         val clampedLimit = limit.coerceIn(1, ZlibConstants.SEARCH_LIMIT_MAX)
         val form = buildList {
             add(ZlibConstants.FIELD_MESSAGE to query)
@@ -47,27 +51,36 @@ class ZlibProvider(
             languages.forEach { add(ZlibConstants.FIELD_LANGUAGES to it) }
             extensions.forEach { add(ZlibConstants.FIELD_EXTENSIONS to it) }
         }
-        val url = session.publicDomain.trimEnd('/') + ZlibConstants.PATH_SEARCH
-        val response = try {
-            transport.postForm(url, form, authHeaders(session), ZlibConstants.REQUEST_TIMEOUT_MS)
+        val url = domain.trimEnd('/') + ZlibConstants.PATH_SEARCH
+        var activeSession = session
+        var response = try {
+            transport.postForm(url, form, authHeaders(activeSession), ZlibConstants.REQUEST_TIMEOUT_MS)
         } catch (e: Exception) {
             throw ZlibNetworkException("Z-Library search failed", e)
         }
-        if (response.isServerError) throw ZlibNetworkException("Z-Library server error ${response.code}")
         if (isAuthFailure(response.body)) {
-            markExpired(session)
-            throw ZlibAuthException()
+            if (activeSession != null) {
+                markExpired(activeSession)
+                activeSession = null
+                response = try {
+                    transport.postForm(url, form, authHeaders(null), ZlibConstants.REQUEST_TIMEOUT_MS)
+                } catch (e: Exception) {
+                    throw ZlibNetworkException("Z-Library search failed", e)
+                }
+            }
+            if (isAuthFailure(response.body)) throw ZlibAuthException()
         }
+        if (response.isServerError) throw ZlibNetworkException("Z-Library server error ${response.code}")
         if (!response.isSuccessful) throw ZlibProtocolException("Z-Library search returned HTTP ${response.code}")
-        touchValidated(session)
+        activeSession?.let { touchValidated(it) }
         parseBooks(response.body)
     }
 
-    override suspend fun details(id: String, hash: String?): BookDetails = withPublicDomain { session ->
+    override suspend fun details(id: String, hash: String?): BookDetails = withDomain { session, domain ->
         val path = ZlibConstants.PATH_BOOK
             .replace("{id}", id)
             .replace("{hash}", hash.orEmpty())
-        val body = getJson(session, path)
+        val body = getJson(session, domain, path)
         val root = runCatching { JSONObject(body) }.getOrNull()
             ?: throw ZlibProtocolException("Malformed Z-Library book response")
         val bookJson = root.optJSONObject("book") ?: root
@@ -82,83 +95,101 @@ class ZlibProvider(
         )
     }
 
-    override suspend fun quota(): Quota = withPublicDomain { session ->
-        val body = getJson(session, ZlibConstants.PATH_PROFILE)
-        val root = runCatching { JSONObject(body) }.getOrNull()
-            ?: throw ZlibProtocolException("Malformed Z-Library profile response")
-        val user = root.optJSONObject(ZlibConstants.RESPONSE_USER) ?: root
-        val limit = user.optInt(ZlibConstants.RESPONSE_DOWNLOADS_LIMIT, 0)
-        val used = user.optInt(ZlibConstants.RESPONSE_DOWNLOADS_TODAY, 0)
-        val now = clock.nowMs()
-        store.update(session.appUserId) {
-            it.copy(
-                downloadsLimit = limit,
-                downloadsUsed = used,
-                lastQuotaRefreshAt = now,
-                lastValidatedAt = now,
-            )
+    override suspend fun quota(): Quota {
+        val session = loadSession()
+        if (session == null) return anonymousQuota?.quota() ?: Quota(limit = ZlibAnonymousQuota.LIMIT, used = 0)
+        return withDomain { active, domain ->
+            if (active == null) return@withDomain anonymousQuota?.quota() ?: Quota(limit = ZlibAnonymousQuota.LIMIT, used = 0)
+            val body = try {
+                getJson(active, domain, ZlibConstants.PATH_PROFILE)
+            } catch (_: ZlibAuthException) {
+                return@withDomain anonymousQuota?.quota() ?: Quota(limit = ZlibAnonymousQuota.LIMIT, used = 0)
+            }
+            val root = runCatching { JSONObject(body) }.getOrNull()
+                ?: throw ZlibProtocolException("Malformed Z-Library profile response")
+            val user = root.optJSONObject(ZlibConstants.RESPONSE_USER) ?: root
+            val limit = user.optInt(ZlibConstants.RESPONSE_DOWNLOADS_LIMIT, 0)
+            val used = user.optInt(ZlibConstants.RESPONSE_DOWNLOADS_TODAY, 0)
+            val now = clock.nowMs()
+            store.update(active.appUserId) {
+                it.copy(
+                    downloadsLimit = limit,
+                    downloadsUsed = used,
+                    lastQuotaRefreshAt = now,
+                    lastValidatedAt = now,
+                )
+            }
+            QuotaPolicy.fromProfile(limit, used)
         }
-        QuotaPolicy.fromProfile(limit, used)
     }
 
     /**
-     * Resolves a short-lived, IP-bound download link. The caller must fetch it immediately
-     * from this device; it is never cached, persisted, or sent to a backend.
+     * Resolves a short-lived, IP-bound download link. Works with the user's session when
+     * signed in, or anonymously against the free daily allowance. The caller must fetch it
+     * immediately from this device; it is never cached, persisted, or sent to a backend.
      */
     override suspend fun downloadUrl(id: String, hash: String): String {
         val quota = quota()
         if (!QuotaPolicy.canDownload(quota)) throw ZlibQuotaExceededException()
 
-        val session = currentSession()
-        if (session.isExpired) throw ZlibAuthException()
-        // /file goes to the personal domain when known; accounts without one fall back to the
-        // healthy public host (many accounts never receive a personal domain email).
-        val fileHost = session.personalDomain.ifBlank { session.publicDomain }
-        if (fileHost.isBlank()) {
-            throw ZlibProtocolException("No Z-Library download host is configured.")
+        val session = loadSession()
+        return withDomain { active, domain ->
+            // /file goes to the personal domain when known; accounts without one fall back to the
+            // healthy public host. Anonymous requests always use the healthy public host.
+            val fileHost = active?.personalDomain?.takeIf { it.isNotBlank() }
+                ?: active?.publicDomain?.takeIf { it.isNotBlank() }
+                ?: domain
+            val path = ZlibConstants.PATH_BOOK_FILE
+                .replace("{id}", id)
+                .replace("{hash}", hash)
+            val url = fileHost.trimEnd('/') + path
+            val response = try {
+                transport.get(url, authHeaders(active), ZlibConstants.REQUEST_TIMEOUT_MS)
+            } catch (e: Exception) {
+                throw ZlibNetworkException("Z-Library file request failed", e)
+            }
+            if (isAuthFailure(response.body) || response.code == 401 || response.code == 403) {
+                active?.let { markExpired(it) }
+                throw ZlibAuthException(
+                    "Z-Library did not allow this free download. The free daily allowance may be used up — sign in for your personal quota.",
+                )
+            }
+            if (!response.isSuccessful) throw ZlibProtocolException("Z-Library file endpoint returned HTTP ${response.code}")
+            val link = parseDownloadLink(response.body)
+                ?: throw ZlibProtocolException(
+                    "Z-Library did not return a download link. Add your personal domain in Profile if downloads keep failing.",
+                )
+            active?.let { touchValidated(it) }
+            link
         }
-        val path = ZlibConstants.PATH_BOOK_FILE
-            .replace("{id}", id)
-            .replace("{hash}", hash)
-        val url = fileHost.trimEnd('/') + path
-        val response = try {
-            transport.get(url, authHeaders(session), ZlibConstants.REQUEST_TIMEOUT_MS)
-        } catch (e: Exception) {
-            throw ZlibNetworkException("Z-Library file request failed", e)
-        }
-        if (isAuthFailure(response.body)) {
-            markExpired(session)
-            throw ZlibAuthException()
-        }
-        if (!response.isSuccessful) throw ZlibProtocolException("Z-Library file endpoint returned HTTP ${response.code}")
-        val link = parseDownloadLink(response.body)
-            ?: throw ZlibProtocolException(
-                "Z-Library did not return a download link. Add your personal domain in Profile if downloads keep failing.",
-            )
-        touchValidated(session)
-        return link
     }
 
     override suspend fun coverUrl(book: Book): String? = book.coverUrl
 
     // ---- internals ----
 
-    private suspend fun currentSession(): ZlibSession =
-        store.load(appUserIdProvider())
-            ?: throw ZlibAuthException("No Z-Library session. Sign in first.")
+    /** Returns the stored session only when it is present and not expired. */
+    private suspend fun loadSession(): ZlibSession? =
+        store.load(appUserIdProvider())?.takeIf { !it.isExpired }
 
-    private fun authHeaders(session: ZlibSession): Map<String, String> = mapOf(
-        ZlibConstants.HEADER_USER_ID to session.remixUserId,
-        ZlibConstants.HEADER_USER_KEY to session.remixUserKey,
-        ZlibConstants.HEADER_USER_AGENT to ZlibConstants.USER_AGENT_MOBILE,
-        "Accept" to "application/json",
-        "Cookie" to "${ZlibConstants.COOKIE_USER_ID}=${session.remixUserId}; " +
-            "${ZlibConstants.COOKIE_USER_KEY}=${session.remixUserKey}",
-    )
+    private fun authHeaders(session: ZlibSession?): Map<String, String> {
+        val base = mapOf(
+            ZlibConstants.HEADER_USER_AGENT to ZlibConstants.USER_AGENT_MOBILE,
+            "Accept" to "application/json",
+        )
+        if (session == null) return base
+        return base + mapOf(
+            ZlibConstants.HEADER_USER_ID to session.remixUserId,
+            ZlibConstants.HEADER_USER_KEY to session.remixUserKey,
+            "Cookie" to "${ZlibConstants.COOKIE_USER_ID}=${session.remixUserId}; " +
+                "${ZlibConstants.COOKIE_USER_KEY}=${session.remixUserKey}",
+        )
+    }
 
     private fun isAuthFailure(body: String): Boolean =
         body.contains(ZlibConstants.AUTH_FAILURE_PLEASE_LOGIN) ||
-            body.contains(ZlibConstants.AUTH_FAILURE_SUCCESS_ZERO)
+            body.contains(ZlibConstants.AUTH_FAILURE_SUCCESS_ZERO) ||
+            Regex("\"success\"\\s*:\\s*0").containsMatchIn(body)
 
     private suspend fun markExpired(session: ZlibSession) {
         store.update(session.appUserId) {
@@ -170,40 +201,48 @@ class ZlibProvider(
         store.update(session.appUserId) { it.copy(lastValidatedAt = clock.nowMs()) }
     }
 
-    /** Re-probes the public domain once on network/5xx failure, then retries the call. */
-    private suspend fun <T> withPublicDomain(block: suspend (ZlibSession) -> T): T {
-        val session = currentSession()
-        if (session.isExpired) throw ZlibAuthException()
+    /**
+     * Resolves a healthy public domain (session's host when signed in, probe otherwise) and
+     * re-probes once on network/5xx failure.
+     */
+    private suspend fun <T> withDomain(block: suspend (ZlibSession?, String) -> T): T {
+        val session = loadSession()
+        val domain = session?.publicDomain?.takeIf { it.isNotBlank() } ?: prober.probePublicDomain()
+            ?: throw ZlibNetworkException("Could not reach Z-Library. Check your connection and try again.")
         return try {
-            block(session)
+            block(session, domain)
         } catch (e: ZlibNetworkException) {
             val healthy = prober.probePublicDomain() ?: throw e
-            val refreshed = session.copy(publicDomain = healthy)
-            store.save(refreshed)
-            block(refreshed)
+            session?.let { store.save(it.copy(publicDomain = healthy)) }
+            block(session, healthy)
         }
     }
 
-    private suspend fun getJson(session: ZlibSession, path: String): String {
-        val url = session.publicDomain.trimEnd('/') + path
-        var response = requestJson(url, authHeaders(session))
+    private suspend fun getJson(session: ZlibSession?, domain: String, path: String): String {
+        val url = domain.trimEnd('/') + path
+        var active = session
+        var response = requestJson(url, authHeaders(active))
         // Some mirrors reject the remix headers and only accept the session cookies.
-        if (!response.isSuccessful && response.code in 400..403 && !isAuthFailure(response.body)) {
+        if (active != null && !response.isSuccessful && response.code in 400..403 && !isAuthFailure(response.body)) {
             val cookieOnly = mapOf(
                 ZlibConstants.HEADER_USER_AGENT to ZlibConstants.USER_AGENT_MOBILE,
                 "Accept" to "application/json",
-                "Cookie" to "${ZlibConstants.COOKIE_USER_ID}=${session.remixUserId}; " +
-                    "${ZlibConstants.COOKIE_USER_KEY}=${session.remixUserKey}",
+                "Cookie" to "${ZlibConstants.COOKIE_USER_ID}=${active.remixUserId}; " +
+                    "${ZlibConstants.COOKIE_USER_KEY}=${active.remixUserKey}",
             )
             response = requestJson(url, cookieOnly)
         }
-        if (response.isServerError) throw ZlibNetworkException("Z-Library server error ${response.code}")
         if (isAuthFailure(response.body)) {
-            markExpired(session)
-            throw ZlibAuthException()
+            if (active != null) {
+                markExpired(active)
+                active = null
+                response = requestJson(url, authHeaders(null))
+            }
+            if (isAuthFailure(response.body)) throw ZlibAuthException()
         }
+        if (response.isServerError) throw ZlibNetworkException("Z-Library server error ${response.code}")
         if (!response.isSuccessful) throw ZlibProtocolException("Z-Library returned HTTP ${response.code}")
-        touchValidated(session)
+        active?.let { touchValidated(it) }
         return response.body
     }
 

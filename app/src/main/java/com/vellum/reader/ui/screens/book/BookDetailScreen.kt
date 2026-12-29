@@ -81,6 +81,7 @@ fun BookDetailScreen(
                     metadataRepository = container.bookMetadataRepository,
                     zlibProvider = container.zlibProvider,
                     zlibSessionManager = container.zlibSessionManager,
+                    zlibDownloadManager = container.zlibDownloadManager,
                     contentService = container.bookContentService,
                 )
             }
@@ -271,25 +272,33 @@ fun BookDetailScreen(
                 val readUrl = state.details?.book?.readUrl ?: book.readUrl
                 val canReadLocally = state.localFile != null
                 GoldButton(
-                    text = if (canReadLocally) "Read" else "Read externally",
+                    text = when {
+                        canReadLocally -> "Read"
+                        state.readingExternally -> "Preparing to read…"
+                        else -> "Read externally"
+                    },
                     onClick = {
                         if (canReadLocally) {
                             onOpenReader(bookId)
-                        } else if (!readUrl.isNullOrBlank()) {
-                            onOpenWebReader(readUrl, book.title, book.id)
+                        } else {
+                            viewModel.readExternally {
+                                if (!readUrl.isNullOrBlank()) {
+                                    onOpenWebReader(readUrl, book.title, book.id)
+                                } else {
+                                    viewModel.showMessage(
+                                        "Not found on Z-Library and this provider has no in-app reader. Try Download & read in-app.",
+                                    )
+                                }
+                            }
                         }
                     },
-                    enabled = canReadLocally || !readUrl.isNullOrBlank(),
+                    enabled = !state.readingExternally && !state.downloading,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (!canReadLocally) {
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = if (!readUrl.isNullOrBlank()) {
-                            "Read externally opens the book inside Vellum's built-in provider reader — no browser hand-off. Save, like and page bookmarks work there. Download & read in-app keeps a copy for the offline native reader."
-                        } else {
-                            "This provider has no in-app reader link. Download & read in-app to read it in Vellum's native reader."
-                        },
+                        text = "Read externally tries Z-Library first and opens the book in Vellum's own reader (works without login); if Z-Library has no copy it opens the provider's in-app reader — never an external browser. Download & read in-app keeps a permanent copy for the offline native reader.",
                         style = MaterialTheme.typography.labelSmall,
                         color = VellumColors.Slate,
                     )

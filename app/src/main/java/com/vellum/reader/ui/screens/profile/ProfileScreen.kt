@@ -302,7 +302,7 @@ fun ProfileScreen(
                     color = VellumColors.Ivory,
                 )
                 Text(
-                    text = "Sign in with your Z-Library email and password. Your session token is encrypted on this device and never synced.",
+                    text = "Search Z-Library and use 5 free downloads per day without signing in. Sign in with your email and password for your personal daily quota; the session token is encrypted on this device and never synced.",
                     style = MaterialTheme.typography.bodySmall,
                     color = VellumColors.Slate,
                     modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),

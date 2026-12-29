@@ -13,6 +13,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -64,11 +65,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
@@ -246,6 +252,10 @@ private fun TextReaderScreen(
     var chromeVisible by remember { mutableStateOf(true) }
     var restored by remember(document) { mutableStateOf(false) }
     var pages by remember { mutableStateOf<List<ReaderPage>>(emptyList()) }
+    var zoom by remember { mutableStateOf(1f) }
+    var appliedZoom by remember { mutableStateOf(1f) }
+    var topChromePx by remember { mutableStateOf(0) }
+    var bottomChromePx by remember { mutableStateOf(0) }
     val pagerState = rememberPagerState(pageCount = { pages.size })
 
     // Chrome (header, page controls, progress, toolbar) hides itself after a short idle period
@@ -255,6 +265,11 @@ private fun TextReaderScreen(
             delay(3500)
             chromeVisible = false
         }
+    }
+    // Pinch zoom updates the percentage live; re-pagination happens after the gesture settles.
+    LaunchedEffect(zoom) {
+        delay(160)
+        appliedZoom = zoom
     }
 
     val blocks = remember(document) {
@@ -277,30 +292,31 @@ private fun TextReaderScreen(
     }
     val family = if (settings.fontFamily == ReaderFont.Serif) PlayfairFamily else ManropeFamily
     // Rebuilt every composition so a theme change can never leave a stale text colour behind.
+    val zoomedFontSize = settings.fontSize * appliedZoom
     val bodyStyle = TextStyle(
         fontFamily = family,
-        fontSize = settings.fontSize.sp,
-        lineHeight = (settings.fontSize * settings.lineHeight).sp,
+        fontSize = zoomedFontSize.sp,
+        lineHeight = (zoomedFontSize * settings.lineHeight).sp,
         textAlign = TextAlign.Justify,
         textIndent = TextIndent(firstLine = 1.5.em),
         color = palette.text,
     )
     val labelStyle = TextStyle(
         fontFamily = family,
-        fontSize = 16.sp,
-        lineHeight = 20.sp,
+        fontSize = (16f * appliedZoom).sp,
+        lineHeight = (20f * appliedZoom).sp,
         color = palette.accent,
         textAlign = TextAlign.Center,
     )
     val titleStyle = TextStyle(
         fontFamily = family,
         fontWeight = FontWeight.SemiBold,
-        fontSize = (settings.fontSize + 9).sp,
-        lineHeight = ((settings.fontSize + 9) * 1.2f).sp,
+        fontSize = ((settings.fontSize + 9f) * appliedZoom).sp,
+        lineHeight = ((settings.fontSize + 9f) * appliedZoom * 1.2f).sp,
         textAlign = TextAlign.Center,
         color = palette.text,
     )
-    val paragraphGap = (settings.fontSize * 0.9f).dp
+    val paragraphGap = (settings.fontSize * appliedZoom * 0.9f).dp
     val headingTopGap = 28.dp
     val headingGap = 16.dp
     val headingLabelGap = 8.dp
@@ -319,28 +335,15 @@ private fun TextReaderScreen(
         map
     }
 
-    Column(Modifier.fillMaxSize()) {
-        AnimatedVisibility(
-            visible = chromeVisible,
-            enter = fadeIn(),
-            exit = fadeOut(),
-        ) {
-            ReaderHeader(
-                title = state.book?.title ?: document.title,
-                author = state.book?.authors?.firstOrNull() ?: document.author,
-                coverUrl = state.book?.coverUrl,
-                saved = state.saved,
-                palette = palette,
-                onBack = onBack,
-                onToggleSaved = viewModel::toggleSaved,
-                onToc = { showToc = true },
-                onMore = { showSettings = true },
-            )
-        }
+    val topPad = with(density) { topChromePx.toDp() }
+    val bottomPad = with(density) { bottomChromePx.toDp() }
+    Box(Modifier.fillMaxSize()) {
+        // The page area keeps the exact same size whether chrome is visible or hidden, so the
+        // pagination never reflows or jerks the current line when the UI auto-hides.
         BoxWithConstraints(
             modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
+                .fillMaxSize()
+                .padding(top = topPad, bottom = bottomPad),
         ) {
             val widthPx = constraints.maxWidth
             val heightPx = constraints.maxHeight
@@ -393,6 +396,11 @@ private fun TextReaderScreen(
                     .fillMaxSize()
                     .pointerInput(Unit) {
                         detectTapGestures { chromeVisible = !chromeVisible }
+                    }
+                    .pointerInput(Unit) {
+                        detectTransformGestures { _, _, zoomChange, _ ->
+                            zoom = (zoom * zoomChange).coerceIn(READER_MIN_TEXT_ZOOM, READER_MAX_TEXT_ZOOM)
+                        }
                     },
             ) { pageIndex ->
                 val page = computed.getOrNull(pageIndex) ?: return@HorizontalPager
@@ -486,37 +494,75 @@ private fun TextReaderScreen(
             visible = chromeVisible,
             enter = slideInVertically { it / 2 } + fadeIn(),
             exit = slideOutVertically { it / 2 } + fadeOut(),
+            modifier = Modifier.align(Alignment.BottomCenter),
         ) {
-            Column {
-                ReaderPageControls(
-                    currentPage = currentPage,
-                    pageCount = pageCount,
-                    bookmarked = state.bookmarks.any { it.pageIndex == currentPage },
-                    palette = palette,
-                    onPrev = {
-                        if (currentPage > 0) scope.launch { pagerState.animateScrollToPage(currentPage - 1) }
-                    },
-                    onNext = {
-                        if (currentPage < pageCount - 1) scope.launch { pagerState.animateScrollToPage(currentPage + 1) }
-                    },
-                    onJump = { showJump = true },
-                    onToggleBookmark = { viewModel.toggleBookmark(currentPage, currentChapterTitle) },
-                    onBookmarks = { showBookmarks = true },
-                )
-                ReaderProgress(
-                    fraction = percent,
-                    position = if (pageCount == 0) "…" else "Page ${currentPage + 1} / $pageCount",
-                    minutesLeft = minutesLeft,
-                    palette = palette,
-                    onSeek = { target ->
-                        if (pageCount > 0) {
-                            scope.launch {
-                                pagerState.scrollToPage((target * (pageCount - 1)).roundToInt().coerceIn(0, pageCount - 1))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onGloballyPositioned { bottomChromePx = it.size.height },
+            ) {
+                Column {
+                    ReaderZoomControls(
+                        zoom = zoom,
+                        minZoom = READER_MIN_TEXT_ZOOM,
+                        maxZoom = READER_MAX_TEXT_ZOOM,
+                        palette = palette,
+                        onZoomChange = { zoom = it },
+                    )
+                    ReaderPageControls(
+                        currentPage = currentPage,
+                        pageCount = pageCount,
+                        bookmarked = state.bookmarks.any { it.pageIndex == currentPage },
+                        palette = palette,
+                        onPrev = {
+                            if (currentPage > 0) scope.launch { pagerState.animateScrollToPage(currentPage - 1) }
+                        },
+                        onNext = {
+                            if (currentPage < pageCount - 1) scope.launch { pagerState.animateScrollToPage(currentPage + 1) }
+                        },
+                        onJump = { showJump = true },
+                        onToggleBookmark = { viewModel.toggleBookmark(currentPage, currentChapterTitle) },
+                        onBookmarks = { showBookmarks = true },
+                    )
+                    ReaderProgress(
+                        fraction = percent,
+                        position = if (pageCount == 0) "…" else "Page ${currentPage + 1} / $pageCount",
+                        minutesLeft = minutesLeft,
+                        palette = palette,
+                        onSeek = { target ->
+                            if (pageCount > 0) {
+                                scope.launch {
+                                    pagerState.scrollToPage((target * (pageCount - 1)).roundToInt().coerceIn(0, pageCount - 1))
+                                }
                             }
-                        }
-                    },
+                        },
+                    )
+                    ReaderToolbar(settings, palette, viewModel) { showSettings = true }
+                }
+            }
+        }
+        AnimatedVisibility(
+            visible = chromeVisible,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.TopCenter),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onGloballyPositioned { topChromePx = it.size.height },
+            ) {
+                ReaderHeader(
+                    title = state.book?.title ?: document.title,
+                    author = state.book?.authors?.firstOrNull() ?: document.author,
+                    coverUrl = state.book?.coverUrl,
+                    saved = state.saved,
+                    palette = palette,
+                    onBack = onBack,
+                    onToggleSaved = viewModel::toggleSaved,
+                    onToc = { showToc = true },
+                    onMore = { showSettings = true },
                 )
-                ReaderToolbar(settings, palette, viewModel) { showSettings = true }
             }
         }
     }
@@ -907,8 +953,20 @@ private fun PageReaderScreen(
     var showBookmarks by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var chromeVisible by remember { mutableStateOf(true) }
+    var zoom by remember { mutableStateOf(1f) }
+    var offset by remember { mutableStateOf(Offset.Zero) }
+    var pageSize by remember { mutableStateOf(IntSize.Zero) }
+    var topChromePx by remember { mutableStateOf(0) }
+    var bottomChromePx by remember { mutableStateOf(0) }
+    val density = LocalDensity.current
     val percent by remember(pagerState, pageCount) {
         derivedStateOf { (pagerState.currentPage + 1).toFloat() / pageCount }
+    }
+
+    fun clampOffset(candidate: Offset, scale: Float): Offset {
+        val maxX = ((scale - 1f) * pageSize.width / 2f).coerceAtLeast(0f)
+        val maxY = ((scale - 1f) * pageSize.height / 2f).coerceAtLeast(0f)
+        return Offset(candidate.x.coerceIn(-maxX, maxX), candidate.y.coerceIn(-maxY, maxY))
     }
 
     // Same chrome behaviour as the text reader: auto-hide, single tap toggles.
@@ -917,6 +975,9 @@ private fun PageReaderScreen(
             delay(3500)
             chromeVisible = false
         }
+    }
+    LaunchedEffect(pagerState.currentPage) {
+        offset = Offset.Zero
     }
 
     LaunchedEffect(pagerState, pageCount) {
@@ -927,85 +988,133 @@ private fun PageReaderScreen(
             }
     }
 
-    Column(Modifier.fillMaxSize()) {
-        AnimatedVisibility(
-            visible = chromeVisible,
-            enter = fadeIn(),
-            exit = fadeOut(),
-        ) {
-            ReaderHeader(
-                title = state.book?.title ?: document.title,
-                author = state.book?.authors?.firstOrNull() ?: document.author,
-                coverUrl = state.book?.coverUrl,
-                saved = state.saved,
-                palette = palette,
-                onBack = onBack,
-                onToggleSaved = viewModel::toggleSaved,
-                onToc = null,
-                onMore = { showSettings = true },
-            )
-        }
+    val topPad = with(density) { topChromePx.toDp() }
+    val bottomPad = with(density) { bottomChromePx.toDp() }
+    Box(Modifier.fillMaxSize()) {
         HorizontalPager(
             state = pagerState,
+            userScrollEnabled = zoom <= 1.001f,
             modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
+                .fillMaxSize()
+                .padding(top = topPad, bottom = bottomPad)
+                .onSizeChanged { pageSize = it }
                 .pointerInput(Unit) {
                     detectTapGestures { chromeVisible = !chromeVisible }
+                }
+                .pointerInput(Unit) {
+                    detectTransformGestures { _, pan, zoomChange, _ ->
+                        val newZoom = (zoom * zoomChange).coerceIn(READER_MIN_PAGE_ZOOM, READER_MAX_PAGE_ZOOM)
+                        zoom = newZoom
+                        offset = if (newZoom > 1.001f) clampOffset(offset + pan, newZoom) else Offset.Zero
+                    }
                 },
         ) { page ->
-            when (kind) {
-                PageKind.Pdf -> PdfPage(
-                    path = document.localPath,
-                    pageIndex = page,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                PageKind.Cbz -> CbzPage(
-                    path = document.localPath,
-                    pageIndex = page,
-                    modifier = Modifier.fillMaxSize(),
-                )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = zoom
+                        scaleY = zoom
+                        translationX = offset.x
+                        translationY = offset.y
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                when (kind) {
+                    PageKind.Pdf -> PdfPage(
+                        path = document.localPath,
+                        pageIndex = page,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    PageKind.Cbz -> CbzPage(
+                        path = document.localPath,
+                        pageIndex = page,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
         }
         AnimatedVisibility(
             visible = chromeVisible,
             enter = slideInVertically { it / 2 } + fadeIn(),
             exit = slideOutVertically { it / 2 } + fadeOut(),
+            modifier = Modifier.align(Alignment.BottomCenter),
         ) {
-            Column {
-                ReaderPageControls(
-                    currentPage = pagerState.currentPage,
-                    pageCount = pageCount,
-                    bookmarked = state.bookmarks.any { it.pageIndex == pagerState.currentPage },
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onGloballyPositioned { bottomChromePx = it.size.height },
+            ) {
+                Column {
+                    ReaderZoomControls(
+                        zoom = zoom,
+                        minZoom = READER_MIN_PAGE_ZOOM,
+                        maxZoom = READER_MAX_PAGE_ZOOM,
+                        palette = palette,
+                        step = 0.25f,
+                        onZoomChange = { newZoom ->
+                            zoom = newZoom
+                            offset = if (newZoom > 1.001f) clampOffset(offset, newZoom) else Offset.Zero
+                        },
+                    )
+                    ReaderPageControls(
+                        currentPage = pagerState.currentPage,
+                        pageCount = pageCount,
+                        bookmarked = state.bookmarks.any { it.pageIndex == pagerState.currentPage },
+                        palette = palette,
+                        onPrev = {
+                            if (pagerState.currentPage > 0) {
+                                scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) }
+                            }
+                        },
+                        onNext = {
+                            if (pagerState.currentPage < pageCount - 1) {
+                                scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
+                            }
+                        },
+                        onJump = { showJump = true },
+                        onToggleBookmark = {
+                            viewModel.toggleBookmark(pagerState.currentPage, "Page ${pagerState.currentPage + 1}")
+                        },
+                        onBookmarks = { showBookmarks = true },
+                    )
+                    ReaderProgress(
+                        fraction = percent,
+                        position = "Page ${pagerState.currentPage + 1} / $pageCount",
+                        minutesLeft = null,
+                        palette = palette,
+                        onSeek = { target ->
+                            scope.launch {
+                                pagerState.scrollToPage((target * (pageCount - 1)).roundToInt().coerceIn(0, pageCount - 1))
+                            }
+                        },
+                    )
+                    ReaderToolbar(state.settings, palette, viewModel) { showSettings = true }
+                }
+            }
+        }
+        AnimatedVisibility(
+            visible = chromeVisible,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.TopCenter),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onGloballyPositioned { topChromePx = it.size.height },
+            ) {
+                ReaderHeader(
+                    title = state.book?.title ?: document.title,
+                    author = state.book?.authors?.firstOrNull() ?: document.author,
+                    coverUrl = state.book?.coverUrl,
+                    saved = state.saved,
                     palette = palette,
-                    onPrev = {
-                        if (pagerState.currentPage > 0) {
-                            scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) }
-                        }
-                    },
-                    onNext = {
-                        if (pagerState.currentPage < pageCount - 1) {
-                            scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
-                        }
-                    },
-                    onJump = { showJump = true },
-                    onToggleBookmark = {
-                        viewModel.toggleBookmark(pagerState.currentPage, "Page ${pagerState.currentPage + 1}")
-                    },
-                    onBookmarks = { showBookmarks = true },
+                    onBack = onBack,
+                    onToggleSaved = viewModel::toggleSaved,
+                    onToc = null,
+                    onMore = { showSettings = true },
                 )
-                ReaderProgress(
-                    fraction = percent,
-                    position = "Page ${pagerState.currentPage + 1} / $pageCount",
-                    minutesLeft = null,
-                    palette = palette,
-                    onSeek = { target ->
-                        scope.launch {
-                            pagerState.scrollToPage((target * (pageCount - 1)).roundToInt().coerceIn(0, pageCount - 1))
-                        }
-                    },
-                )
-                ReaderToolbar(state.settings, palette, viewModel) { showSettings = true }
             }
         }
     }

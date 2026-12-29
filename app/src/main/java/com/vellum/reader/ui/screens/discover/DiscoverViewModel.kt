@@ -66,8 +66,8 @@ class DiscoverViewModel(
     }
 
     private fun providerIds(): List<String> = buildList {
-        // Z-Library is the primary provider; its results are listed first.
-        if (_state.value.zlibConnected) add("zlib")
+        // Z-Library is the primary provider and works without login; its results are listed first.
+        add("zlib")
         add("google_books")
         add("open_library")
         add("internet_archive")

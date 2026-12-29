@@ -32,6 +32,7 @@ import com.vellum.reader.data.provider.zlib.DomainProber
 import com.vellum.reader.data.provider.zlib.EncryptedZlibSessionStore
 import com.vellum.reader.data.provider.zlib.HttpTransport
 import com.vellum.reader.data.provider.zlib.OkHttpTransport
+import com.vellum.reader.data.provider.zlib.ZlibAnonymousQuota
 import com.vellum.reader.data.provider.zlib.ZlibDownloadManager
 import com.vellum.reader.data.provider.zlib.ZlibAuthRepository
 import com.vellum.reader.data.provider.zlib.ZlibDownloadCoordinator
@@ -104,11 +105,14 @@ class AppContainer(context: Context) {
     // Z-Library: device-side only, encrypted per-user session, never synced.
     val zlibSessionStore: ZlibSessionStore = EncryptedZlibSessionStore(appContext, cipher)
     val zlibSessionManager: ZlibSessionManager = ZlibSessionManager(zlibSessionStore) { localAppUserId }
+    /** Local anonymous (no-login) Z-Library quota: 5 free downloads per UTC day. */
+    val zlibAnonymousQuota: ZlibAnonymousQuota = ZlibAnonymousQuota(appContext, clock)
     val zlibProvider: ZlibProvider = ZlibProvider(
         store = zlibSessionStore,
         transport = transport,
         prober = prober,
         appUserIdProvider = { localAppUserId },
+        anonymousQuota = zlibAnonymousQuota,
         clock = clock,
     )
     val zlibAuthRepository: ZlibAuthRepository = ZlibAuthRepository(
@@ -129,6 +133,7 @@ class AppContainer(context: Context) {
         importedFileDao = database.importedFileDao(),
         httpClient = httpClient,
         vault = vellumVault,
+        anonymousQuota = zlibAnonymousQuota,
         clock = clock,
     )
 

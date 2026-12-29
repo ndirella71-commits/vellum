@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.vellum.reader.data.provider.BookContentService
 import com.vellum.reader.data.provider.BookMetadataRepository
 import com.vellum.reader.data.provider.ContentResult
+import com.vellum.reader.data.provider.zlib.DownloadResult
 import com.vellum.reader.data.provider.zlib.ZlibAuthException
 import com.vellum.reader.data.provider.zlib.ZlibDownloadManager
 import com.vellum.reader.data.provider.zlib.ZlibProvider
@@ -35,6 +36,7 @@ data class BookDetailUiState(
     val zlibSession: ZlibSession? = null,
     val quota: Quota? = null,
     val downloading: Boolean = false,
+    val readingExternally: Boolean = false,
     val message: String? = null,
     val needsLogin: Boolean = false,
     val localFile: ImportedFile? = null,
@@ -46,6 +48,7 @@ class BookDetailViewModel(
     private val metadataRepository: BookMetadataRepository,
     private val zlibProvider: ZlibProvider,
     private val zlibSessionManager: ZlibSessionManager,
+    private val zlibDownloadManager: ZlibDownloadManager,
     private val contentService: BookContentService,
 ) : ViewModel() {
 
@@ -155,6 +158,37 @@ class BookDetailViewModel(
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * "Read externally": tries Z-Library first (works without login) and opens the fetched book
+     * in Vellum's native reader from a cache file; if Z-Library has no match the provider's
+     * in-app reader is used via [onProviderReader]. Nothing is saved to the library.
+     */
+    fun readExternally(onProviderReader: () -> Unit) {
+        val book = _state.value.book ?: return
+        if (_state.value.downloading || _state.value.readingExternally) return
+        _state.update { it.copy(readingExternally = true, message = null, needsLogin = false) }
+        viewModelScope.launch {
+            val query = listOf(book.title, book.authors.firstOrNull().orEmpty())
+                .filter { it.isNotBlank() }
+                .joinToString(" ")
+            val results = runCatching { zlibProvider.search(query, page = 1, limit = 5) }.getOrNull()
+            val match = results?.firstOrNull { it.title.trim().equals(book.title.trim(), ignoreCase = true) }
+                ?: results?.firstOrNull()
+            if (match != null) {
+                when (val result = zlibDownloadManager.readToCache(match)) {
+                    is DownloadResult.Success -> {
+                        _state.update { it.copy(readingExternally = false) }
+                        _openReader.tryEmit(match.id)
+                        return@launch
+                    }
+                    is DownloadResult.Failure -> Unit // fall through to the provider reader
+                }
+            }
+            _state.update { it.copy(readingExternally = false) }
+            onProviderReader()
         }
     }
 

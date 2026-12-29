@@ -123,9 +123,9 @@ class SummariesViewModel(
     private fun refreshCatalogue() {
         viewModelScope.launch {
             refreshing.value = true
-            val zlibConnected = zlibSessionManager.session.value?.let { !it.isExpired } ?: false
             val providerIds = buildList {
-                if (zlibConnected) add("zlib")
+                // Z-Library first; it works without login (free daily allowance).
+                add("zlib")
                 add("google_books")
                 add("open_library")
                 add("internet_archive")

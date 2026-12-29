@@ -131,3 +131,53 @@ private fun RowScope.Tool(icon: ImageVector, label: String, palette: ReaderPalet
         Text(label, style = MaterialTheme.typography.labelSmall, color = palette.text, maxLines = 1)
     }
 }
+
+const val READER_MIN_TEXT_ZOOM = 0.75f
+const val READER_MAX_TEXT_ZOOM = 2f
+const val READER_MIN_PAGE_ZOOM = 1f
+const val READER_MAX_PAGE_ZOOM = 4f
+
+/** Zoom controls shown in the reader chrome: - / percentage (tap to reset) / +. */
+@Composable
+fun ReaderZoomControls(
+    zoom: Float,
+    minZoom: Float,
+    maxZoom: Float,
+    palette: ReaderPalette,
+    onZoomChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    step: Float = 0.1f,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth().padding(horizontal = 18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        IconButton(
+            onClick = { onZoomChange((zoom - step).coerceIn(minZoom, maxZoom)) },
+            enabled = zoom > minZoom + 0.001f,
+        ) {
+            Icon(
+                Icons.Outlined.Remove,
+                contentDescription = "Zoom out",
+                tint = if (zoom > minZoom + 0.001f) palette.text else palette.muted.copy(alpha = 0.4f),
+            )
+        }
+        Text(
+            text = "${(zoom * 100).roundToInt()}%",
+            style = MaterialTheme.typography.labelMedium,
+            color = palette.accent,
+            modifier = Modifier.clickable { onZoomChange(1f) }.padding(horizontal = 16.dp, vertical = 6.dp),
+        )
+        IconButton(
+            onClick = { onZoomChange((zoom + step).coerceIn(minZoom, maxZoom)) },
+            enabled = zoom < maxZoom - 0.001f,
+        ) {
+            Icon(
+                Icons.Outlined.Add,
+                contentDescription = "Zoom in",
+                tint = if (zoom < maxZoom - 0.001f) palette.text else palette.muted.copy(alpha = 0.4f),
+            )
+        }
+    }
+}

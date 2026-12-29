@@ -37,17 +37,19 @@ class BookContentService(
         return when (book.source) {
             "local" -> ContentResult.Ready(book.id)
             "zlib" -> zlibDownload(book)
-            "internet_archive" -> withZlibFallback(book, downloadFromArchive(book, book.sourceId, book.readUrl))
-            "open_library" -> {
+            // Z-Library first for every non-Gutenberg source; open archives are the fallback.
+            "internet_archive" -> zlibFirst(book) {
+                downloadFromArchive(book, book.sourceId, book.readUrl)
+            }
+            "open_library" -> zlibFirst(book) {
                 val identifier = extractArchiveIdentifier(book.readUrl)
-                val first = if (identifier != null) {
+                if (identifier != null) {
                     downloadFromArchive(book, identifier, book.readUrl)
                 } else {
                     findAndDownload(book)
                 }
-                withZlibFallback(book, first)
             }
-            "google_books" -> withZlibFallback(book, findAndDownload(book))
+            "google_books" -> zlibFirst(book) { findAndDownload(book) }
             "gutenberg" -> ContentResult.Unavailable(
                 "The public-domain file is missing. Open the summary again.",
                 null,
@@ -84,28 +86,25 @@ class BookContentService(
         onFailure = { ContentResult.Unavailable(it.message ?: "Download failed.", previewUrl ?: book.readUrl) },
     )
 
-    private suspend fun withZlibFallback(book: Book, result: ContentResult): ContentResult {
-        if (result !is ContentResult.Unavailable) return result
-        return zlibFallback(book, result)
-    }
-
-    /** Tries the same title on Z-Library; returns the Z-Library book id on success. */
-    private suspend fun zlibFallback(book: Book, previous: ContentResult.Unavailable): ContentResult {
+    /**
+     * Tries Z-Library first (works without login via the free daily allowance) and only falls
+     * back to the alternative provider when Z-Library has no match or the download fails.
+     */
+    private suspend fun zlibFirst(book: Book, fallback: suspend () -> ContentResult): ContentResult {
         val query = listOf(book.title, book.authors.firstOrNull().orEmpty())
             .filter { it.isNotBlank() }
             .joinToString(" ")
         val results = runCatching { zlibProvider.search(query, page = 1, limit = 5) }.getOrNull()
-            ?: return previous
-        val match = results.firstOrNull { it.title.trim().equals(book.title.trim(), ignoreCase = true) }
-            ?: results.firstOrNull()
-            ?: return previous
-        bookDao.upsert(match.toEntity(clock.nowMs()))
-        return when (val result = zlibDownloadManager.download(match)) {
-            is DownloadResult.Success -> ContentResult.Ready(match.id)
-            is DownloadResult.Failure -> previous.copy(
-                message = "${previous.message} Z-Library: ${result.message}",
-            )
+        val match = results?.firstOrNull { it.title.trim().equals(book.title.trim(), ignoreCase = true) }
+            ?: results?.firstOrNull()
+        if (match != null) {
+            bookDao.upsert(match.toEntity(clock.nowMs()))
+            when (zlibDownloadManager.download(match)) {
+                is DownloadResult.Success -> return ContentResult.Ready(match.id)
+                is DownloadResult.Failure -> Unit // Z-Library unavailable → try the alternative.
+            }
         }
+        return fallback()
     }
 
     companion object {
