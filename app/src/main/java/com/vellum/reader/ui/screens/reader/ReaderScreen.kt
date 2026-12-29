@@ -481,7 +481,7 @@ private fun paginate(
 
     fun flush() {
         if (current.isNotEmpty()) {
-            pages += current
+            pages.add(current)
             current = mutableListOf()
         }
         used = 0f
@@ -549,8 +549,8 @@ private fun paginate(
             }
         }
     }
-    if (current.isNotEmpty()) pages += current
-    if (pages.isEmpty()) pages += mutableListOf()
+    if (current.isNotEmpty()) pages.add(current)
+    if (pages.isEmpty()) pages.add(mutableListOf())
     return pages.map { ReaderPage(it.toList()) }
 }
 
