@@ -107,6 +107,26 @@ data class SummaryEntity(
     val featured: Boolean = false,
 )
 
+@Entity(
+    tableName = "bookmarks",
+    foreignKeys = [
+        ForeignKey(
+            entity = BookEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["bookId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [Index("bookId")],
+)
+data class BookmarkEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val bookId: String,
+    val pageIndex: Int,
+    val label: String = "",
+    val createdAt: Long = 0L,
+)
+
 @Entity(tableName = "collections")
 data class CollectionEntity(
     @PrimaryKey val id: String,

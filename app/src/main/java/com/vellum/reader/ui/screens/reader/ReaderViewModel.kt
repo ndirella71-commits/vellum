@@ -8,6 +8,7 @@ import com.vellum.reader.data.repository.LibraryRepository
 import com.vellum.reader.data.repository.ReaderSettingsRepository
 import com.vellum.reader.data.repository.StatsRepository
 import com.vellum.reader.domain.model.Book
+import com.vellum.reader.domain.model.Bookmark
 import com.vellum.reader.domain.model.PaperTexture
 import com.vellum.reader.domain.model.ReaderDocument
 import com.vellum.reader.domain.model.ReaderFont
@@ -30,6 +31,7 @@ data class ReaderUiState(
     val progress: ReadingProgress? = null,
     val saved: Boolean = false,
     val liked: Boolean = false,
+    val bookmarks: List<Bookmark> = emptyList(),
     val unsupportedFormat: String? = null,
 )
 
@@ -106,6 +108,26 @@ class ReaderViewModel(
                 _state.update { it.copy(liked = bookId in ids) }
             }
         }
+        viewModelScope.launch {
+            libraryRepository.observeBookmarks(bookId).collect { bookmarks ->
+                _state.update { it.copy(bookmarks = bookmarks) }
+            }
+        }
+    }
+
+    fun toggleBookmark(pageIndex: Int, label: String) {
+        val existing = _state.value.bookmarks.firstOrNull { it.pageIndex == pageIndex }
+        viewModelScope.launch {
+            if (existing != null) {
+                libraryRepository.removeBookmark(existing.id)
+            } else {
+                libraryRepository.addBookmark(bookId, pageIndex, label)
+            }
+        }
+    }
+
+    fun removeBookmark(id: Long) {
+        viewModelScope.launch { libraryRepository.removeBookmark(id) }
     }
 
     fun saveProgress(currentPage: Int, totalPages: Int, percent: Float, position: String?) {

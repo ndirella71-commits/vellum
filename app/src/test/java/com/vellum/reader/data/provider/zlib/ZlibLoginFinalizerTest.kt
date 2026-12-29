@@ -126,6 +126,31 @@ class ZlibLoginFinalizerTest {
     }
 
     @Test
+    fun `skipping personal domain completes with an empty personal domain`() = runTest {
+        val store = FinalizerStore()
+        val http = transport {
+            HttpResponse(200, """{"success":1,"user":{"downloads_limit":10,"downloads_today":1}}""")
+        }
+        val result = finalizer(store, http).finalize("u1", cookies, "")
+
+        assertTrue(result is ZlibFinalizeResult.Complete)
+        val session = (result as ZlibFinalizeResult.Complete).session
+        assertEquals("", session.personalDomain)
+        assertEquals(10, session.downloadsLimit)
+        assertEquals(1, session.downloadsUsed)
+    }
+
+    @Test
+    fun `missing personal domain asks only when not skipped`() = runTest {
+        val store = FinalizerStore()
+        val http = transport {
+            HttpResponse(200, """{"success":1,"user":{"downloads_limit":10,"downloads_today":1}}""")
+        }
+        val result = finalizer(store, http).finalize("u1", cookies, null)
+        assertTrue(result is ZlibFinalizeResult.NeedsPersonalDomain)
+    }
+
+    @Test
     fun `base url extraction`() {
         assertEquals("https://z-library.bz", ZlibLoginFinalizer.baseUrlOf("https://z-library.bz/login"))
         assertEquals("https://z-library.bz", ZlibLoginFinalizer.baseUrlOf("https://z-library.bz"))

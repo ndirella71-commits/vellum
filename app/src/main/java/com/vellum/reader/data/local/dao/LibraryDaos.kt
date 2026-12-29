@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import com.vellum.reader.data.local.entity.BookmarkEntity
 import com.vellum.reader.data.local.entity.CollectionBookCrossRef
 import com.vellum.reader.data.local.entity.CollectionEntity
 import com.vellum.reader.data.local.entity.LikeEntity
@@ -72,6 +73,21 @@ interface SavedBookDao {
 
     @Query("SELECT bookId FROM saved_books")
     fun observeSavedBookIds(): Flow<List<String>>
+}
+
+@Dao
+interface BookmarkDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(bookmark: BookmarkEntity): Long
+
+    @Query("SELECT * FROM bookmarks WHERE bookId = :bookId ORDER BY pageIndex ASC")
+    fun observeForBook(bookId: String): Flow<List<BookmarkEntity>>
+
+    @Query("DELETE FROM bookmarks WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    @Query("DELETE FROM bookmarks WHERE bookId = :bookId AND pageIndex = :pageIndex")
+    suspend fun deleteAtPage(bookId: String, pageIndex: Int)
 }
 
 @Dao

@@ -7,6 +7,7 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.vellum.reader.data.local.dao.AuthorDao
 import com.vellum.reader.data.local.dao.BookDao
+import com.vellum.reader.data.local.dao.BookmarkDao
 import com.vellum.reader.data.local.dao.CollectionDao
 import com.vellum.reader.data.local.dao.EditionDao
 import com.vellum.reader.data.local.dao.HistoryDao
@@ -24,6 +25,7 @@ import com.vellum.reader.data.local.entity.AuthorEntity
 import com.vellum.reader.data.local.entity.BookAuthorCrossRef
 import com.vellum.reader.data.local.entity.BookEditionEntity
 import com.vellum.reader.data.local.entity.BookEntity
+import com.vellum.reader.data.local.entity.BookmarkEntity
 import com.vellum.reader.data.local.entity.CollectionBookCrossRef
 import com.vellum.reader.data.local.entity.CollectionEntity
 import com.vellum.reader.data.local.entity.ImportedFileEntity
@@ -56,6 +58,7 @@ import com.vellum.reader.data.local.entity.UserPreferenceEntity
         SavedBookEntity::class,
         SavedSummaryEntity::class,
         SummaryEntity::class,
+        BookmarkEntity::class,
         CollectionEntity::class,
         CollectionBookCrossRef::class,
         UserPreferenceEntity::class,
@@ -64,7 +67,7 @@ import com.vellum.reader.data.local.entity.UserPreferenceEntity
         UserInterestEntity::class,
         PendingSyncEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -77,6 +80,7 @@ abstract class VellumDatabase : RoomDatabase() {
     abstract fun historyDao(): HistoryDao
     abstract fun likeDao(): LikeDao
     abstract fun savedBookDao(): SavedBookDao
+    abstract fun bookmarkDao(): BookmarkDao
     abstract fun collectionDao(): CollectionDao
     abstract fun summaryDao(): SummaryDao
     abstract fun preferenceDao(): PreferenceDao
@@ -112,7 +116,20 @@ abstract class VellumDatabase : RoomDatabase() {
             }
         }
 
+        /** v4: per-book page bookmarks. */
+        val MIGRATION_3_4: Migration = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `bookmarks` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `bookId` TEXT NOT NULL, " +
+                        "`pageIndex` INTEGER NOT NULL, `label` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, " +
+                        "FOREIGN KEY(`bookId`) REFERENCES `books`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_bookmarks_bookId` ON `bookmarks` (`bookId`)")
+            }
+        }
+
         /** Append migrations here as the schema evolves. */
-        val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
+        val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
     }
 }

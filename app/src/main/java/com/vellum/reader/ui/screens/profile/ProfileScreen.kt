@@ -97,6 +97,8 @@ fun ProfileScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var showGoalDialog by remember { mutableStateOf(false) }
     var goalDraft by remember { mutableStateOf(30f) }
+    var showDomainDialog by remember { mutableStateOf(false) }
+    var domainInput by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
 
@@ -298,7 +300,34 @@ fun ProfileScreen(
                     }
                     QuotaBadge(quota = session.quota)
                 }
-                Spacer(Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Personal domain",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = VellumColors.Slate,
+                        )
+                        Text(
+                            text = session.personalDomain.ifBlank { "Not set (using main domain)" },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = VellumColors.IvoryMuted,
+                        )
+                    }
+                    TextButton(
+                        onClick = {
+                            domainInput = session.personalDomain
+                            showDomainDialog = true
+                        },
+                    ) {
+                        Text("Edit", color = VellumColors.Gold)
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (session.isExpired) {
                         GoldButton(
@@ -477,6 +506,48 @@ fun ProfileScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showGoalDialog = false }) {
+                    Text("Cancel", color = VellumColors.Slate)
+                }
+            },
+        )
+    }
+
+    if (showDomainDialog) {
+        AlertDialog(
+            onDismissRequest = { showDomainDialog = false },
+            containerColor = VellumColors.SurfaceElevated,
+            title = {
+                Text("Personal domain", style = MaterialTheme.typography.titleLarge, color = VellumColors.Ivory)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Optional. Only needed if Z-Library emailed you one; leave empty to use the main domain.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VellumColors.IvoryMuted,
+                    )
+                    OutlinedTextField(
+                        value = domainInput,
+                        onValueChange = { domainInput = it },
+                        singleLine = true,
+                        placeholder = { Text("your-domain.example", color = VellumColors.Slate) },
+                        colors = profileFieldColors(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.setPersonalDomain(domainInput)
+                        showDomainDialog = false
+                    },
+                ) {
+                    Text("Save", color = VellumColors.Gold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDomainDialog = false }) {
                     Text("Cancel", color = VellumColors.Slate)
                 }
             },

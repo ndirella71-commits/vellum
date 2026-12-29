@@ -16,6 +16,14 @@ data class ReadingHistoryEntry(
     val durationSeconds: Long = 0L,
 )
 
+data class Bookmark(
+    val id: Long,
+    val bookId: String,
+    val pageIndex: Int,
+    val label: String = "",
+    val createdAt: Long = 0L,
+)
+
 data class Collection(
     val id: String,
     val name: String,

@@ -197,6 +197,7 @@ class AppContainer(context: Context) {
         savedBookDao = database.savedBookDao(),
         collectionDao = database.collectionDao(),
         importedFileDao = database.importedFileDao(),
+        bookmarkDao = database.bookmarkDao(),
         clock = clock,
     )
     val preferencesRepository: PreferencesRepository = DefaultPreferencesRepository(database.preferenceDao())

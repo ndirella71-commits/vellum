@@ -345,3 +345,11 @@ Workflow: `.github/workflows/android.yml`
 - A failed profile no longer blocks login: the session is saved with `downloadsLimit = 0` / `downloadsUsed = 0` and quota is refreshed lazily by `ZlibProvider.quota()`.
 - `ZlibProvider` sends both headers and cookies on every authenticated call and retries with cookie-only auth on 400/401/403.
 - Tests: `ZlibLoginFinalizerTest` (header auth, cookie fallback, completion without reader host/profile, base URL extraction).
+
+### 0.6.0 — optional personal domain, exact pagination, page controls
+- **Personal domain is optional.** The login dialog now explains that Z-Library only emails a personal domain to some accounts, with **Skip** and **Save**. Skipped sessions save `personalDomain = ""`; `/file` downloads fall back to the healthy public host. The domain can be added or edited later in Profile → Z-Library → Personal domain.
+- **Exact page continuation.** Pagination now measures each paragraph chunk with the exact style it renders with (first chunk keeps the indent, continuation chunks do not), subtracts the horizontal margins from the measured width, and the page column has no vertical padding. The last line of one page is the first line of the next — no cut lines, no skipped words.
+- **No invented chapter labels.** Headings use the book's own section titles (e.g. "INTRODUCTION"), never "Chapter N" per spine item. Single-chapter/essay files show the title once.
+- **Page controls under the page:** Previous / Next arrows, a tappable `Page X / Y` that opens a "Go to page" number dialog, a bookmark toggle for the current page, and a bookmarks sheet (jump or delete). Works for text, PDF and CBZ readers.
+- **Schema v4:** `bookmarks` table with `MIGRATION_3_4` (per-book page bookmarks).
+- Tests: finalizer skip/missing personal domain.

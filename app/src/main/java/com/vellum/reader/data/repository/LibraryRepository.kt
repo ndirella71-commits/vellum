@@ -3,12 +3,14 @@ package com.vellum.reader.data.repository
 import com.vellum.reader.core.util.TimeProvider
 import com.vellum.reader.data.local.dao.AuthorDao
 import com.vellum.reader.data.local.dao.BookDao
+import com.vellum.reader.data.local.dao.BookmarkDao
 import com.vellum.reader.data.local.dao.CollectionDao
 import com.vellum.reader.data.local.dao.HistoryDao
 import com.vellum.reader.data.local.dao.ImportedFileDao
 import com.vellum.reader.data.local.dao.LikeDao
 import com.vellum.reader.data.local.dao.ProgressDao
 import com.vellum.reader.data.local.dao.SavedBookDao
+import com.vellum.reader.data.local.entity.BookmarkEntity
 import com.vellum.reader.data.local.entity.CollectionBookCrossRef
 import com.vellum.reader.data.local.entity.CollectionEntity
 import com.vellum.reader.data.local.entity.LikeEntity
@@ -17,6 +19,7 @@ import com.vellum.reader.data.local.entity.ReadingProgressEntity
 import com.vellum.reader.data.local.entity.SavedBookEntity
 import com.vellum.reader.data.provider.toDomain
 import com.vellum.reader.domain.model.Book
+import com.vellum.reader.domain.model.Bookmark
 import com.vellum.reader.domain.model.Collection
 import com.vellum.reader.domain.model.ImportedFile
 import com.vellum.reader.domain.model.ReaderFormat
@@ -54,6 +57,10 @@ interface LibraryRepository {
     fun observeBookCount(): Flow<Int>
     fun observeTotalReadingSeconds(): Flow<Long>
     suspend fun deleteBook(bookId: String)
+    fun observeBookmarks(bookId: String): Flow<List<Bookmark>>
+    suspend fun addBookmark(bookId: String, pageIndex: Int, label: String)
+    suspend fun removeBookmark(id: Long)
+    suspend fun removeBookmarkAtPage(bookId: String, pageIndex: Int)
 }
 
 class DefaultLibraryRepository(
@@ -65,6 +72,7 @@ class DefaultLibraryRepository(
     private val savedBookDao: SavedBookDao,
     private val collectionDao: CollectionDao,
     private val importedFileDao: ImportedFileDao,
+    private val bookmarkDao: BookmarkDao,
     private val clock: TimeProvider = TimeProvider.Default,
 ) : LibraryRepository {
 
@@ -207,6 +215,35 @@ class DefaultLibraryRepository(
         }
         bookDao.getById(bookId)?.let { bookDao.delete(it) }
     }
+
+    override fun observeBookmarks(bookId: String): Flow<List<Bookmark>> =
+        bookmarkDao.observeForBook(bookId).map { rows ->
+            rows.map {
+                Bookmark(
+                    id = it.id,
+                    bookId = it.bookId,
+                    pageIndex = it.pageIndex,
+                    label = it.label,
+                    createdAt = it.createdAt,
+                )
+            }
+        }
+
+    override suspend fun addBookmark(bookId: String, pageIndex: Int, label: String) {
+        bookmarkDao.upsert(
+            BookmarkEntity(
+                bookId = bookId,
+                pageIndex = pageIndex,
+                label = label,
+                createdAt = clock.nowMs(),
+            ),
+        )
+    }
+
+    override suspend fun removeBookmark(id: Long) = bookmarkDao.delete(id)
+
+    override suspend fun removeBookmarkAtPage(bookId: String, pageIndex: Int) =
+        bookmarkDao.deleteAtPage(bookId, pageIndex)
 
     private fun ReadingProgressEntity.toDomain(): ReadingProgress = ReadingProgress(
         bookId = bookId,

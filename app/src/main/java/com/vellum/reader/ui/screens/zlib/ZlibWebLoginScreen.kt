@@ -76,6 +76,7 @@ fun ZlibWebLoginScreen(
     var finalizeStarted by remember { mutableStateOf(false) }
     var capturedCookies by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var personalDomainInput by remember { mutableStateOf(initialPersonalDomain.orEmpty()) }
+    var domainError by remember { mutableStateOf<String?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var currentUrl by remember { mutableStateOf(ZlibConstants.LOGIN_ENTRY_URL) }
     var candidateIndex by remember { mutableStateOf(0) }
@@ -308,11 +309,11 @@ fun ZlibWebLoginScreen(
 
     if (phase == LoginPhase.NeedsPersonalDomain) {
         AlertDialog(
-            onDismissRequest = onCancel,
+            onDismissRequest = { runFinalize(capturedCookies, "") },
             containerColor = VellumColors.SurfaceElevated,
             title = {
                 Text(
-                    text = "Personal domain",
+                    text = "Personal domain (optional)",
                     style = MaterialTheme.typography.titleLarge,
                     color = VellumColors.Ivory,
                 )
@@ -320,13 +321,16 @@ fun ZlibWebLoginScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Enter the domain Z-Library emailed you at registration. It is required for downloads.",
+                        text = "Z-Library only emails a personal download domain to some accounts. If you did not receive one, tap Skip — Vellum will use the main domain for downloads. You can add it later in Profile.",
                         style = MaterialTheme.typography.bodySmall,
                         color = VellumColors.IvoryMuted,
                     )
                     OutlinedTextField(
                         value = personalDomainInput,
-                        onValueChange = { personalDomainInput = it },
+                        onValueChange = {
+                            personalDomainInput = it
+                            domainError = null
+                        },
                         singleLine = true,
                         placeholder = {
                             Text(text = "your-domain.example", color = VellumColors.Slate)
@@ -340,6 +344,13 @@ fun ZlibWebLoginScreen(
                         ),
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    domainError?.let { message ->
+                        Text(
+                            text = message,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = VellumColors.Error,
+                        )
+                    }
                 }
             },
             confirmButton = {
@@ -349,7 +360,7 @@ fun ZlibWebLoginScreen(
                         if (normalized != null) {
                             runFinalize(capturedCookies, normalized)
                         } else {
-                            errorMessage = "Enter a valid domain, e.g. your-domain.example"
+                            domainError = "Enter a valid domain, e.g. your-domain.example"
                         }
                     },
                 ) {
@@ -357,8 +368,8 @@ fun ZlibWebLoginScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = onCancel) {
-                    Text(text = "Cancel", color = VellumColors.Slate)
+                TextButton(onClick = { runFinalize(capturedCookies, "") }) {
+                    Text(text = "Skip", color = VellumColors.Slate)
                 }
             },
         )

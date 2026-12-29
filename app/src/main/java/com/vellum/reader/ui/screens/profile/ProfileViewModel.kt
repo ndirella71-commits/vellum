@@ -128,6 +128,13 @@ class ProfileViewModel(
         viewModelScope.launch { zlibSessionManager.refresh() }
     }
 
+    fun setPersonalDomain(domain: String) {
+        viewModelScope.launch {
+            zlibSessionManager.setPersonalDomain(domain)
+            message.value = if (domain.isBlank()) "Personal domain cleared." else "Personal domain saved."
+        }
+    }
+
     fun signIn(email: String, password: String) {
         if (email.isBlank() || password.isBlank()) {
             message.value = "Enter your email and password."

@@ -53,6 +53,8 @@ class ZlibLoginFinalizer(
             ?: loginHost?.takeIf { it != publicDomain }?.let { fetchProfile(it, remixUserId, remixUserKey) }
 
         val now = clock.nowMs()
+        // null = not asked yet; blank = user skipped (optional; downloads fall back to publicDomain).
+        val skippedPersonal = personalDomain != null && personalDomain.isBlank()
         val normalizedPersonal = normalizeDomain(personalDomain)
         val session = ZlibSession(
             appUserId = appUserId,
@@ -70,7 +72,7 @@ class ZlibLoginFinalizer(
             expiresAt = null,
         )
 
-        if (normalizedPersonal == null) {
+        if (personalDomain == null || (!skippedPersonal && normalizedPersonal == null)) {
             return ZlibFinalizeResult.NeedsPersonalDomain(session)
         }
         store.save(session)

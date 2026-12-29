@@ -111,13 +111,16 @@ class ZlibProvider(
 
         val session = currentSession()
         if (session.isExpired) throw ZlibAuthException()
-        if (session.personalDomain.isBlank()) {
-            throw ZlibProtocolException("Personal domain is required for downloads.")
+        // /file goes to the personal domain when known; accounts without one fall back to the
+        // healthy public host (many accounts never receive a personal domain email).
+        val fileHost = session.personalDomain.ifBlank { session.publicDomain }
+        if (fileHost.isBlank()) {
+            throw ZlibProtocolException("No Z-Library download host is configured.")
         }
         val path = ZlibConstants.PATH_BOOK_FILE
             .replace("{id}", id)
             .replace("{hash}", hash)
-        val url = session.personalDomain.trimEnd('/') + path
+        val url = fileHost.trimEnd('/') + path
         val response = try {
             transport.get(url, authHeaders(session), ZlibConstants.REQUEST_TIMEOUT_MS)
         } catch (e: Exception) {
@@ -129,7 +132,9 @@ class ZlibProvider(
         }
         if (!response.isSuccessful) throw ZlibProtocolException("Z-Library file endpoint returned HTTP ${response.code}")
         val link = parseDownloadLink(response.body)
-            ?: throw ZlibProtocolException("Z-Library did not return a download link.")
+            ?: throw ZlibProtocolException(
+                "Z-Library did not return a download link. Add your personal domain in Profile if downloads keep failing.",
+            )
         touchValidated(session)
         store.update(session.appUserId) { it.copy(downloadsUsed = it.downloadsUsed + 1) }
         return link
