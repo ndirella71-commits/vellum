@@ -1,5 +1,6 @@
 package com.vellum.reader.ui.screens.library
 
+import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -30,6 +31,7 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.LibraryBooks
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -50,6 +52,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -105,7 +108,20 @@ fun LibraryScreen(
     var showCreateCollection by remember { mutableStateOf(false) }
     var collectionName by remember { mutableStateOf("") }
     var collectionToDelete by remember { mutableStateOf<Collection?>(null) }
+    var bookMenu by remember { mutableStateOf<Book?>(null) }
+    var bookToDelete by remember { mutableStateOf<Book?>(null) }
     var showGoalDialog by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+
+    fun shareBook(book: Book) {
+        runCatching {
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, "${book.title} — ${book.authors.joinToString(", ").ifBlank { "Unknown author" }}")
+            }
+            context.startActivity(Intent.createChooser(send, "Share book"))
+        }
+    }
     var goalDraft by remember { mutableStateOf(24f) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -306,6 +322,8 @@ fun LibraryScreen(
                     liked = book.id in state.likedIds,
                     saved = book.id in state.savedIds,
                     onClick = { onOpenBook(book.id) },
+                    onLongClick = { bookMenu = book },
+                    onDelete = { bookToDelete = book },
                     onToggleLike = { viewModel.toggleLike(book.id) },
                     onToggleSaved = { viewModel.toggleSaved(book.id) },
                 )
@@ -430,6 +448,80 @@ fun LibraryScreen(
         )
     }
 
+    bookMenu?.let { book ->
+        AlertDialog(
+            onDismissRequest = { bookMenu = null },
+            containerColor = VellumColors.SurfaceElevated,
+            title = {
+                Text(book.title, style = MaterialTheme.typography.titleLarge, color = VellumColors.Ivory, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    TextButton(onClick = { bookMenu = null; onOpenBook(book.id) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Open book", color = VellumColors.Gold, modifier = Modifier.fillMaxWidth())
+                    }
+                    TextButton(onClick = { viewModel.toggleLike(book.id); bookMenu = null }, modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            if (book.id in state.likedIds) "Remove from favourites" else "Add to favourites",
+                            color = VellumColors.Ivory,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    TextButton(onClick = { viewModel.toggleSaved(book.id); bookMenu = null }, modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            if (book.id in state.savedIds) "Remove bookmark" else "Bookmark book",
+                            color = VellumColors.Ivory,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    TextButton(onClick = { shareBook(book); bookMenu = null }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Share book", color = VellumColors.Ivory, modifier = Modifier.fillMaxWidth())
+                    }
+                    TextButton(onClick = { bookToDelete = book; bookMenu = null }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Delete from library & device", color = VellumColors.Error, modifier = Modifier.fillMaxWidth())
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { bookMenu = null }) {
+                    Text("Close", color = VellumColors.Slate)
+                }
+            },
+        )
+    }
+
+    bookToDelete?.let { book ->
+        AlertDialog(
+            onDismissRequest = { bookToDelete = null },
+            containerColor = VellumColors.SurfaceElevated,
+            title = {
+                Text("Delete book?", style = MaterialTheme.typography.titleLarge, color = VellumColors.Ivory)
+            },
+            text = {
+                Text(
+                    text = "This removes \"${book.title}\" from your library, deletes its downloaded file from device and from the Vellum folder, and clears its bookmarks and reading progress.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = VellumColors.IvoryMuted,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.deleteBook(book.id)
+                        bookToDelete = null
+                    },
+                ) {
+                    Text("Delete", color = VellumColors.Error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { bookToDelete = null }) {
+                    Text("Cancel", color = VellumColors.Slate)
+                }
+            },
+        )
+    }
+
     if (showGoalDialog) {
         AlertDialog(
             onDismissRequest = { showGoalDialog = false },
@@ -544,6 +636,8 @@ private fun BookRow(
     liked: Boolean,
     saved: Boolean,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onDelete: () -> Unit,
     onToggleLike: () -> Unit,
     onToggleSaved: () -> Unit,
 ) {
@@ -552,6 +646,7 @@ private fun BookRow(
         shape = VellumShapes.medium,
         contentPadding = PaddingValues(12.dp),
         onClick = onClick,
+        onLongClick = onLongClick,
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -638,6 +733,14 @@ private fun BookRow(
                         imageVector = if (saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
                         contentDescription = if (saved) "Remove bookmark" else "Bookmark",
                         tint = if (saved) VellumColors.Gold else VellumColors.Slate,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                IconButton(onClick = onDelete, modifier = Modifier.size(28.dp)) {
+                    Icon(
+                        imageVector = Icons.Outlined.Delete,
+                        contentDescription = "Delete book",
+                        tint = VellumColors.Slate,
                         modifier = Modifier.size(18.dp),
                     )
                 }

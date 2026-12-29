@@ -25,18 +25,16 @@ object ZlibConstants {
     // Seed candidates for the runtime probe. Never treat these as live hosts.
     val PUBLIC_DOMAIN_CANDIDATES: List<String> = listOf(
         "https://z-lib.sk",
-        "https://z-library.bz",
-        "https://z-library.ec",
         "https://z-lib.help",
+        "https://z-library.ec",
         "https://z-lib.gs",
         "https://z-lib.fm",
     )
     /** Domains used for anonymous HTML search/details when no EAPI session exists. */
     val WEB_DOMAIN_CANDIDATES: List<String> = listOf(
-        "https://z-lib.help",
         "https://z-lib.sk",
+        "https://z-lib.help",
         "https://z-library.ec",
-        "https://z-library.bz",
         "https://z-lib.gs",
         "https://z-lib.fm",
     )

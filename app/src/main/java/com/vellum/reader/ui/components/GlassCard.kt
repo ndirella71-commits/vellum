@@ -1,8 +1,10 @@
 package com.vellum.reader.ui.components
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -20,12 +22,14 @@ import com.vellum.reader.ui.theme.VellumColors
 import com.vellum.reader.ui.theme.VellumShapes
 
 /** Matte glass surface: soft vertical fill, hairline champagne border, no heavy glow. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
     shape: Shape = VellumShapes.large,
     contentPadding: PaddingValues = PaddingValues(16.dp),
     onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val borderBrush = Brush.linearGradient(
@@ -46,8 +50,13 @@ fun GlassCard(
         .background(backgroundBrush)
         .border(1.dp, borderBrush, shape)
 
-    if (onClick != null) {
-        Box(base.clickable(onClick = onClick)) {
+    if (onClick != null || onLongClick != null) {
+        val interaction = if (onLongClick != null) {
+            Modifier.combinedClickable(onClick = onClick ?: {}, onLongClick = onLongClick)
+        } else {
+            Modifier.clickable(onClick = onClick ?: {})
+        }
+        Box(base.then(interaction)) {
             Column(Modifier.padding(contentPadding), content = content)
         }
     } else {

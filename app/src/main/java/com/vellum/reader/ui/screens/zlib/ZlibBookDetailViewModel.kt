@@ -3,6 +3,9 @@ package com.vellum.reader.ui.screens.zlib
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.vellum.reader.data.provider.BookMetadataRepository
+import com.vellum.reader.data.provider.BookSource
+import com.vellum.reader.data.provider.BookSourceRepository
+import com.vellum.reader.data.provider.SourceActionResult
 import com.vellum.reader.data.provider.zlib.DownloadResult
 import com.vellum.reader.data.provider.zlib.ZlibAuthException
 import com.vellum.reader.data.provider.zlib.ZlibDownloadCoordinator
@@ -42,6 +45,9 @@ data class ZlibBookDetailUiState(
     val downloadRetryable: Boolean = false,
     val lastFailedRead: Boolean = false,
     val message: String? = null,
+    val sources: List<BookSource> = emptyList(),
+    val sourcesLoading: Boolean = false,
+    val downloadingProvider: String? = null,
 )
 
 class ZlibBookDetailViewModel(
@@ -52,6 +58,7 @@ class ZlibBookDetailViewModel(
     private val zlibSessionManager: ZlibSessionManager,
     private val coordinator: ZlibDownloadCoordinator,
     private val zlibDownloadManager: ZlibDownloadManager,
+    private val sourceRepository: BookSourceRepository,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ZlibBookDetailUiState())
@@ -84,6 +91,7 @@ class ZlibBookDetailViewModel(
             }
             refreshLocalFile()
             refreshQuota()
+            loadSources(book, _state.value.details?.isbn)
         }
         viewModelScope.launch {
             libraryRepository.observeBook(bookId).collect { book ->
@@ -241,6 +249,75 @@ class ZlibBookDetailViewModel(
                         }
                     }
                 }
+            }
+        }
+    }
+
+    fun loadSources(book: Book, isbn: String? = null, force: Boolean = false) {
+        viewModelScope.launch {
+            _state.update { it.copy(sourcesLoading = true) }
+            val sources = runCatching { sourceRepository.resolve(book, isbn, force) }.getOrDefault(emptyList())
+            _state.update { it.copy(sources = sources, sourcesLoading = false) }
+        }
+    }
+
+    fun downloadFrom(source: BookSource) {
+        val book = _state.value.book ?: return
+        if (_state.value.downloadingProvider != null) return
+        _state.update { it.copy(downloadingProvider = source.providerId, message = null, downloadError = null) }
+        viewModelScope.launch {
+            when (val result = sourceRepository.download(book, source)) {
+                is SourceActionResult.Downloaded -> {
+                    refreshLocalFile()
+                    val refreshed = runCatching {
+                        sourceRepository.resolve(book, _state.value.details?.isbn, force = true)
+                    }.getOrDefault(emptyList())
+                    _state.update {
+                        it.copy(
+                            downloadingProvider = null,
+                            sources = refreshed,
+                            message = "Downloaded from ${source.providerName}. Ready to read in Vellum.",
+                        )
+                    }
+                    refreshQuota()
+                }
+                is SourceActionResult.Failure -> _state.update {
+                    it.copy(
+                        downloadingProvider = null,
+                        downloadError = result.message,
+                        downloadNeedsLogin = result.needsLogin,
+                        downloadRetryable = false,
+                    )
+                }
+                else -> _state.update { it.copy(downloadingProvider = null) }
+            }
+        }
+    }
+
+    fun readFrom(source: BookSource) {
+        val book = _state.value.book ?: return
+        if (_state.value.downloadingProvider != null) return
+        _state.update { it.copy(downloadingProvider = source.providerId, message = null, downloadError = null) }
+        viewModelScope.launch {
+            when (val result = sourceRepository.read(book, source)) {
+                is SourceActionResult.OpenNative -> {
+                    refreshLocalFile()
+                    _state.update { it.copy(downloadingProvider = null) }
+                    _openReader.tryEmit(result.bookId)
+                }
+                is SourceActionResult.OpenWeb -> {
+                    _state.update { it.copy(downloadingProvider = null) }
+                    _openWebReader.tryEmit(WebReaderTarget(result.url, result.title, result.bookId))
+                }
+                is SourceActionResult.Failure -> _state.update {
+                    it.copy(
+                        downloadingProvider = null,
+                        downloadError = result.message,
+                        downloadNeedsLogin = result.needsLogin,
+                        downloadRetryable = false,
+                    )
+                }
+                else -> _state.update { it.copy(downloadingProvider = null) }
             }
         }
     }

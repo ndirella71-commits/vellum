@@ -57,6 +57,7 @@ interface LibraryRepository {
     fun observeBookCount(): Flow<Int>
     fun observeTotalReadingSeconds(): Flow<Long>
     suspend fun deleteBook(bookId: String)
+    suspend fun clearProgress(bookId: String)
     fun observeBookmarks(bookId: String): Flow<List<Bookmark>>
     suspend fun addBookmark(bookId: String, pageIndex: Int, label: String)
     suspend fun removeBookmark(id: Long)
@@ -210,10 +211,14 @@ class DefaultLibraryRepository(
     override fun observeTotalReadingSeconds(): Flow<Long> = historyDao.observeTotalSeconds()
 
     override suspend fun deleteBook(bookId: String) {
-        importedFileDao.getForBook(bookId)?.let { file ->
+        importedFileDao.getAllForBook(bookId).forEach { file ->
             runCatching { File(file.localPath).delete() }
         }
         bookDao.getById(bookId)?.let { bookDao.delete(it) }
+    }
+
+    override suspend fun clearProgress(bookId: String) {
+        progressDao.delete(bookId)
     }
 
     override fun observeBookmarks(bookId: String): Flow<List<Bookmark>> =

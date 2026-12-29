@@ -84,6 +84,7 @@ fun BookDetailScreen(
                     zlibSessionManager = container.zlibSessionManager,
                     zlibDownloadManager = container.zlibDownloadManager,
                     contentService = container.bookContentService,
+                    sourceRepository = container.bookSourceRepository,
                 )
             }
         },
@@ -333,6 +334,15 @@ fun BookDetailScreen(
                     )
                     Spacer(Modifier.height(10.dp))
                 }
+
+                Spacer(Modifier.height(8.dp))
+                BookSourcesSection(
+                    sources = state.sources,
+                    loading = state.sourcesLoading,
+                    busyProvider = state.downloadingProvider,
+                    onDownload = viewModel::downloadFrom,
+                    onRead = viewModel::readFrom,
+                )
 
                 Spacer(Modifier.height(8.dp))
                 SectionHeader(

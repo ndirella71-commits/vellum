@@ -125,6 +125,9 @@ interface ImportedFileDao {
     @Query("SELECT * FROM imported_files WHERE bookId = :bookId ORDER BY importedAt DESC LIMIT 1")
     suspend fun getForBook(bookId: String): ImportedFileEntity?
 
+    @Query("SELECT * FROM imported_files WHERE bookId = :bookId ORDER BY importedAt DESC")
+    suspend fun getAllForBook(bookId: String): List<ImportedFileEntity>
+
     @Query("SELECT * FROM imported_files ORDER BY importedAt DESC")
     fun observeAll(): Flow<List<ImportedFileEntity>>
 

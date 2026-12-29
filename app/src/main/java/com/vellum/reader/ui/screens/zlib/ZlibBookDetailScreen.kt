@@ -72,6 +72,7 @@ fun ZlibBookDetailScreen(
                     zlibSessionManager = container.zlibSessionManager,
                     coordinator = container.zlibDownloadCoordinator,
                     zlibDownloadManager = container.zlibDownloadManager,
+                    sourceRepository = container.bookSourceRepository,
                 )
             }
         },
@@ -368,6 +369,15 @@ fun ZlibBookDetailScreen(
                         color = VellumColors.Slate,
                     )
                 }
+
+                Spacer(Modifier.height(14.dp))
+                com.vellum.reader.ui.screens.book.BookSourcesSection(
+                    sources = state.sources,
+                    loading = state.sourcesLoading,
+                    busyProvider = state.downloadingProvider,
+                    onDownload = viewModel::downloadFrom,
+                    onRead = viewModel::readFrom,
+                )
 
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

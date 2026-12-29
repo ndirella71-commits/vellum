@@ -1,5 +1,6 @@
 package com.vellum.reader.ui.screens.zlib
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -31,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -236,6 +238,16 @@ fun ZlibLoginScreen(
         }
 
         Spacer(Modifier.height(14.dp))
+        val uriHandler = LocalUriHandler.current
+        Text(
+            text = "Don't have a Z-Library account? Go to https://z-lib.sk and create a new account if you don't have one.",
+            style = MaterialTheme.typography.bodySmall,
+            color = VellumColors.Gold,
+            modifier = Modifier.clickable {
+                runCatching { uriHandler.openUri("https://z-lib.sk") }
+            },
+        )
+        Spacer(Modifier.height(8.dp))
         Text(
             text = "Vellum never stores your password. Only the Z-Library session token is kept, encrypted on this device.",
             style = MaterialTheme.typography.bodySmall,

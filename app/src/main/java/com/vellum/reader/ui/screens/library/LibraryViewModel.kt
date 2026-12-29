@@ -127,6 +127,13 @@ class LibraryViewModel(
         viewModelScope.launch { libraryRepository.setSaved(bookId, !saved) }
     }
 
+    fun deleteBook(bookId: String) {
+        viewModelScope.launch {
+            libraryRepository.deleteBook(bookId)
+            _message.value = "Removed from library and device."
+        }
+    }
+
     fun clearMessage() {
         _message.value = null
     }

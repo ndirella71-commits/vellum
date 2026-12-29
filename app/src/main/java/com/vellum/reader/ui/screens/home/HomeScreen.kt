@@ -26,13 +26,17 @@ import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -90,6 +94,8 @@ fun HomeScreen(
     }
 
     val scrollState = rememberScrollState()
+    val continueReading = state.continueReading
+    var continueMenu by remember { mutableStateOf(false) }
     LaunchedEffect(reselectSignal) {
         if (reselectSignal > 0) scrollState.animateScrollTo(0)
     }
@@ -149,7 +155,6 @@ fun HomeScreen(
         )
 
         Spacer(Modifier.height(20.dp))
-        val continueReading = state.continueReading
         GlassCard(
             modifier = Modifier.fillMaxWidth(),
             onClick = {
@@ -163,6 +168,7 @@ fun HomeScreen(
                     onOpenDiscover()
                 }
             },
+            onLongClick = { if (continueReading != null) continueMenu = true },
         ) {
             if (continueReading != null) {
                 Row(
@@ -461,5 +467,49 @@ fun HomeScreen(
             }
         }
         Spacer(Modifier.height(28.dp))
+    }
+
+    if (continueMenu && continueReading != null) {
+        val book = continueReading.book
+        AlertDialog(
+            onDismissRequest = { continueMenu = false },
+            containerColor = VellumColors.SurfaceElevated,
+            title = {
+                Text(
+                    text = book.title,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = VellumColors.Ivory,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    TextButton(
+                        onClick = { viewModel.clearProgress(book.id); continueMenu = false },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Remove from Continue Reading", color = VellumColors.Gold, modifier = Modifier.fillMaxWidth())
+                    }
+                    TextButton(
+                        onClick = { viewModel.markFinished(book); continueMenu = false },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Mark as finished", color = VellumColors.Ivory, modifier = Modifier.fillMaxWidth())
+                    }
+                    TextButton(
+                        onClick = { viewModel.removeFromLibrary(book.id); continueMenu = false },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Remove from library", color = VellumColors.Error, modifier = Modifier.fillMaxWidth())
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { continueMenu = false }) {
+                    Text("Close", color = VellumColors.Slate)
+                }
+            },
+        )
     }
 }

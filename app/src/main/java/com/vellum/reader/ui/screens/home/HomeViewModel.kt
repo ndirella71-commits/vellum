@@ -7,6 +7,7 @@ import com.vellum.reader.data.repository.StatsRepository
 import com.vellum.reader.data.repository.SummaryRepository
 import com.vellum.reader.domain.model.Book
 import com.vellum.reader.domain.model.ReadingProgress
+import kotlinx.coroutines.launch
 import com.vellum.reader.domain.model.Summary
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -29,10 +30,36 @@ data class HomeUiState(
 )
 
 class HomeViewModel(
-    libraryRepository: LibraryRepository,
-    statsRepository: StatsRepository,
+    private val libraryRepository: LibraryRepository,
+    private val statsRepository: StatsRepository,
     summaryRepository: SummaryRepository,
 ) : ViewModel() {
+
+    /** Remove the book from Continue Reading without deleting it. */
+    fun clearProgress(bookId: String) {
+        viewModelScope.launch { libraryRepository.clearProgress(bookId) }
+    }
+
+    /** Mark the in-progress book as finished (100%) and count it in reading stats. */
+    fun markFinished(book: Book) {
+        viewModelScope.launch {
+            libraryRepository.saveProgress(
+                ReadingProgress(
+                    bookId = book.id,
+                    currentPage = 0,
+                    totalPages = 1,
+                    percent = 1f,
+                    position = "page:0",
+                    updatedAt = System.currentTimeMillis(),
+                ),
+            )
+            statsRepository.addReading(minutes = 0, pages = 0, booksFinished = 1)
+        }
+    }
+
+    fun removeFromLibrary(bookId: String) {
+        viewModelScope.launch { libraryRepository.deleteBook(bookId) }
+    }
 
     val uiState: StateFlow<HomeUiState> = combine(
         libraryRepository.observeLibraryBooks(),
@@ -41,7 +68,7 @@ class HomeViewModel(
         summaryRepository.observeLibrary(),
     ) { books, progress, stats, summaries ->
         val byId = books.associateBy { it.id }
-        val active = progress.filter { it.percent > 0f }.sortedByDescending { it.updatedAt }
+        val active = progress.filter { it.percent > 0f && it.percent < 1f }.sortedByDescending { it.updatedAt }
         val continueReading = active.firstNotNullOfOrNull { entry ->
             byId[entry.bookId]?.let { ContinueReading(it, entry) }
         }

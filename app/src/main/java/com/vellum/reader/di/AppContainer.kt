@@ -22,8 +22,12 @@ import com.vellum.reader.data.provider.DefaultBookAvailabilityRepository
 import com.vellum.reader.data.provider.DefaultBookCoverRepository
 import com.vellum.reader.data.provider.DefaultBookMetadataRepository
 import com.vellum.reader.data.provider.DefaultBookSearchRepository
+import com.vellum.reader.data.provider.BookSourceRepository
+import com.vellum.reader.data.provider.ExternalBookDownloader
 import com.vellum.reader.data.provider.GoogleBooksProvider
 import com.vellum.reader.data.provider.GutenbergDownloader
+import com.vellum.reader.data.provider.GutenbergSearch
+import com.vellum.reader.data.provider.LibGenProvider
 import com.vellum.reader.data.provider.InternetArchiveProvider
 import com.vellum.reader.data.provider.OpenLibraryProvider
 import com.vellum.reader.data.provider.ProviderHttpClient
@@ -186,6 +190,31 @@ class AppContainer(context: Context) {
         importedFileDao = database.importedFileDao(),
         vault = vellumVault,
         clock = clock,
+    )
+    // Multi-provider free sources: LibGen + Project Gutenberg + Internet Archive + Z-Library.
+    val libGenProvider: LibGenProvider = LibGenProvider(httpClient)
+    val gutenbergSearch: GutenbergSearch = GutenbergSearch(httpClient)
+    val externalBookDownloader: ExternalBookDownloader = ExternalBookDownloader(
+        context = appContext,
+        httpClient = httpClient,
+        bookDao = database.bookDao(),
+        authorDao = database.authorDao(),
+        importedFileDao = database.importedFileDao(),
+        vault = vellumVault,
+        clock = clock,
+    )
+    val bookSourceRepository: BookSourceRepository = BookSourceRepository(
+        context = appContext,
+        zlibProvider = zlibProvider,
+        zlibDownloadManager = zlibDownloadManager,
+        zlibSessionStore = zlibSessionStore,
+        appUserIdProvider = { localAppUserId },
+        anonymousQuota = zlibAnonymousQuota,
+        libGen = libGenProvider,
+        gutenbergSearch = gutenbergSearch,
+        archiveDownloader = archiveDownloader,
+        externalDownloader = externalBookDownloader,
+        importedFileDao = database.importedFileDao(),
     )
     val bookContentService: BookContentService = BookContentService(
         importedFileDao = database.importedFileDao(),

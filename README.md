@@ -458,3 +458,16 @@ Workflow: `.github/workflows/android.yml`
 - **Anonymous provider wiring:** when there is no active session, `ZlibProvider.search`/`details` use `ZlibWeb` (and fall back to it if EAPI fails with auth/protocol/network errors). `downloadRequest` resolves the anonymous `/dl` link with challenge cookies; `ZlibDownloadManager` sends those headers, refuses HTML "limit reached/login" pages as a clear failure instead of saving HTML as a book, and still works anonymously within the local 5/day allowance.
 - **Read externally without login:** Z-Library books (and Z-Library matches found for other providers) now open Z-Library's online reader link inside Vellum's own in-app `WebReaderScreen` (minted reader with Save, Like and page bookmarks; no external browser). Downloaded books still open in the native reader by default.
 - **Tests:** existing 53 unit tests kept; version 0.13.0.
+
+### 0.14.0 — multiple free shadow libraries, long-press menus, official z-lib.sk
+
+- **Multi-provider free sources on book details.** New `BookSourceRepository` resolves one selected book (title, author, ISBN when known) against every free provider and lists them by name with per-provider actions:
+  - **Z-Library** (primary search), **LibGen** (`LibGenProvider`, libgen.li / libgen.is / libgen.rs / libgen.st HTML index, `/get.php?md5=` downloads), **Project Gutenberg** (`GutenbergSearch` over gutenberg.org), and **Internet Archive** (open files via `ArchiveDownloader`).
+  - Each row shows `Read` + `Download`, or `Open` once that provider's copy is downloaded (`ImportedFileEntity.sourceUri = provider:<id>` / legacy zlib/archive/gutenberg URLs). Download saves into the Vellum folder and attaches to the current book record; Read without download uses Z-Library's online reader (in-app WebReader) or a cache-only quick read into the native reader. New `BookSourcesSection` composable is shown on both generic and Z-Library detail screens.
+- **Delete + long-press (500 ms) menus.**
+  - Library: every book row has a delete icon (with confirmation) and long-press opens a menu with Open, Favourite toggle, Bookmark toggle, Share and Delete from library & device. `LibraryRepository.deleteBook` now removes every downloaded file for the book.
+  - Home: long-press the Continue Reading card opens a menu with **Remove from Continue Reading** (clears progress without deleting), **Mark as finished** (100% + finished stat) and **Remove from library**. Finished books no longer appear in Continue Reading.
+- **Z-Library login screen** now shows: "Don't have a Z-Library account? Go to https://z-lib.sk and create a new account if you don't have one." (tappable link).
+- **Official domain:** `https://z-library.bz` removed from all public/web candidate lists; `https://z-lib.sk` is first everywhere (EAPI probe, anonymous web search, reader candidates). Challenge message updated to z-lib.sk.
+- **GlassCard** gained an optional `onLongClick` (combinedClickable) used by the new menus.
+- Version 0.14.0.

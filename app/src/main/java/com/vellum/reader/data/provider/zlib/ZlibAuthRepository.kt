@@ -13,7 +13,7 @@ sealed interface ZlibLoginResult {
         val message: String = "Too many attempts. Try again later.",
     ) : ZlibLoginResult
     data class Challenge(
-        val message: String = "Z-Library requires verification. Sign in at z-library.ec in your browser, then try again.",
+        val message: String = "Z-Library requires verification. Sign in at z-lib.sk in your browser, then try again.",
     ) : ZlibLoginResult
     data class TwoFactorRequired(
         val message: String = "Enter the verification code from your authenticator.",
