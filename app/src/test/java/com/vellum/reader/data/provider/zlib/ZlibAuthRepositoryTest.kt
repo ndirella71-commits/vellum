@@ -142,7 +142,7 @@ class ZlibAuthRepositoryTest {
     fun `login captures the personal domain from the response and saves the session`() = runTest {
         val transport = AuthTransport(
             getRoutes = domainsOk,
-            postRoutes = mapOf(LOGIN_URL to HttpResponse(200, successBody(""","domain":"personal.example""""))),
+            postRoutes = mapOf(LOGIN_URL to HttpResponse(200, successBody(",\"domain\":\"personal.example\""))),
         )
         val (repository, store) = repo(transport)
 
@@ -250,7 +250,7 @@ class ZlibAuthRepositoryTest {
         val transport2 = AuthTransport(
             getRoutes = domainsOk,
             postRoutes = mapOf(
-                LOGIN_URL to HttpResponse(200, successBody(""","domain":"personal.example""""))),
+                LOGIN_URL to HttpResponse(200, successBody(",\"domain\":\"personal.example\"")),
             ),
         )
         val (repository2, store2) = repo(transport2)
