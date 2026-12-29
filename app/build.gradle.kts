@@ -4,6 +4,7 @@ plugins {
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
+    alias(libs.plugins.room)
 }
 
 // Optional Supabase configuration. Empty by default so the APK builds with no account.
@@ -60,9 +61,10 @@ android {
     }
 }
 
-ksp {
-    arg("room.schemaLocation", "$projectDir/schemas")
-    arg("room.incremental", "true")
+// Room Gradle plugin tracks the schema directory as a task output, so cached KSP runs
+// still restore the exported schema JSON.
+room {
+    schemaDirectory("$projectDir/schemas")
 }
 
 dependencies {
