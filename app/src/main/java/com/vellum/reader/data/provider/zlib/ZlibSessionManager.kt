@@ -28,7 +28,7 @@ class ZlibSessionManager(
 
     suspend fun setPersonalDomain(domain: String) {
         val current = _session.value ?: store.load(appUserIdProvider()) ?: return
-        val updated = current.copy(personalDomain = ZlibLoginFinalizer.normalizeDomain(domain).orEmpty())
+        val updated = current.copy(personalDomain = ZlibDomains.normalizeDomain(domain).orEmpty())
         store.save(updated)
         _session.value = updated
     }

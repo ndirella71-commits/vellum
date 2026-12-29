@@ -33,7 +33,8 @@ import com.vellum.reader.data.provider.zlib.EncryptedZlibSessionStore
 import com.vellum.reader.data.provider.zlib.HttpTransport
 import com.vellum.reader.data.provider.zlib.OkHttpTransport
 import com.vellum.reader.data.provider.zlib.ZlibDownloadManager
-import com.vellum.reader.data.provider.zlib.ZlibLoginFinalizer
+import com.vellum.reader.data.provider.zlib.ZlibAuthRepository
+import com.vellum.reader.data.provider.zlib.ZlibDownloadCoordinator
 import com.vellum.reader.data.provider.zlib.ZlibProvider
 import com.vellum.reader.data.provider.zlib.ZlibSessionManager
 import com.vellum.reader.data.provider.zlib.ZlibSessionStore
@@ -106,15 +107,19 @@ class AppContainer(context: Context) {
         appUserIdProvider = { localAppUserId },
         clock = clock,
     )
-    val zlibLoginFinalizer: ZlibLoginFinalizer = ZlibLoginFinalizer(
-        store = zlibSessionStore,
+    val zlibAuthRepository: ZlibAuthRepository = ZlibAuthRepository(
         prober = prober,
         transport = transport,
+        sessionManager = zlibSessionManager,
+        appUserIdProvider = { localAppUserId },
         clock = clock,
     )
+    val zlibDownloadCoordinator: ZlibDownloadCoordinator = ZlibDownloadCoordinator(appContext)
     val zlibDownloadManager: ZlibDownloadManager = ZlibDownloadManager(
         context = appContext,
         provider = zlibProvider,
+        store = zlibSessionStore,
+        appUserIdProvider = { localAppUserId },
         bookDao = database.bookDao(),
         authorDao = database.authorDao(),
         importedFileDao = database.importedFileDao(),

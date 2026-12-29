@@ -12,6 +12,8 @@ data class HttpResponse(
     val code: Int,
     val body: String,
     val headers: Map<String, String> = emptyMap(),
+    /** All Set-Cookie header values; the EAPI login also returns the remix tokens as cookies. */
+    val setCookies: List<String> = emptyList(),
 ) {
     val isSuccessful: Boolean get() = code in 200..299
     val isServerError: Boolean get() = code in 500..599
@@ -72,6 +74,7 @@ class OkHttpTransport(
                 code = response.code,
                 body = response.body?.string().orEmpty(),
                 headers = response.headers.toMultimap().mapValues { (_, values) -> values.firstOrNull().orEmpty() },
+                setCookies = response.headers.values("Set-Cookie"),
             )
         }
     }

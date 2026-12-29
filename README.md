@@ -2,7 +2,7 @@
 
 Vellum is an Android reading application built around a deep ink / midnight navy palette, champagne gold and warm ivory accents, Playfair Display headings and Manrope body copy.
 
-**Phases 0–3 are implemented:** foundation + CI, the six reference screens with working interactions, the book ecosystem (Google Books, Open Library, Internet Archive, Z-Library), and the reading engine (EPUB, PDF, TXT, CBZ + Z-Library online reader).
+**Phases 0–3 are implemented:** foundation + CI, the six reference screens with working interactions, the book ecosystem (Google Books, Open Library, Internet Archive, Z-Library), and the reading engine (EPUB, PDF, TXT, CBZ) with a fully native Z-Library flow (no WebView anywhere).
 
 ---
 
@@ -83,11 +83,12 @@ vellum/
 | **Library** | Filters (All, Reading, Want to Read, Completed, Favourites), real stats card, collections (create, delete, open), recently added list with like/bookmark toggles, reading goal editor, SAF import. |
 | **Summaries** | Ten original public-domain summaries. Modes: For You, Trending, Popular, Genres. Swipeable summary cards with cover, headline, body, quote, like/share/bookmark, "Explore author" and "Read Full Book" (opens Discover search). |
 | **Summary reader** | Full summary text, save, like, share, "Read Full Book". |
-| **Profile** | Reading stats, daily goal, reading reminders (WorkManager + notification permission), Z-Library connection (sign in via webview, quota badge, reconnect, sign out), optional Supabase account (sign in/up/out when configured), storage info, clear search history, about. |
-| **Book detail** | Cover, metadata, availability chips, description, save/like, add to collection, open source link. For Z-Library: quota badge, zero-quota "Read online", device-side "Download to device", sign-in prompt when needed. For local books: "Read". |
+| **Profile** | Reading stats, daily goal, reading reminders (WorkManager + notification permission), Z-Library connection (native email/password sign-in, quota badge, reconnect, sign out, personal domain), optional Supabase account (sign in/up/out when configured), storage info, clear search history, about. |
+| **Book detail** | Cover, metadata, availability chips, description, save/like, add to collection, open source link. For Z-Library: dedicated native detail screen (EAPI book metadata, quota indicator "X of Y downloads left today", Download with foreground progress notification, Read in the native reader once downloaded, Save to Library, Like). For local books: "Read". |
 | **Reader** | EPUB/TXT text reader with font size, line height, margins, serif/sans, four themes, paper textures (Linen/Grain/Vellum), page curvature, table of contents, bookmark, progress persistence, reading-time stats. PDF via platform PdfRenderer with page pager. CBZ image pages. CBR/MOBI import but report unsupported for in-app reading. |
-| **Z-Library reader** | WebView at `{readerDomain}/?source={sha256}` — zero download quota. |
-| **Z-Library login** | Webview-only cookie capture, domain probing, profile seeding, personal-domain prompt, encrypted session write. |
+| **Z-Library search** | Native Compose search over `POST /eapi/book/search` (300 ms debounce, pagination, cover/title/author/year/language/format/size cards). |
+| **Z-Library login** | Native Compose email/password form, one `POST /eapi/user/login` per tap, domain probing, profile seeding, optional personal-domain step, encrypted session write. |
+| **Z-Library download** | Quota refresh → `/file` resolve on the personal domain → device-side stream to app storage → Room import, with a quiet foreground progress notification and Retry action on failure. |
 | **Collection detail** | Books in a collection, remove book, delete collection. |
 
 ---
@@ -157,7 +158,7 @@ All EAPI calls originate on the device. `/file` links are IP-bound, so a backend
 
 ### Static constants — `ZlibConstants`
 
-Only fixed values: EAPI paths, seed domain candidates, header names, cookie names, search form fields, response fields, auth failure markers, static user agents, timeouts (`8000 ms` probe, `20000 ms` request), search limits (`25` default, `100` max), login entry URL and the quota message. No token, cookie value, email or account id.
+Only fixed values: EAPI paths, seed domain candidates, header names, token/cookie names used by the profile auth fallback, search form fields, response fields, auth failure markers, static user agents, timeouts (`8000 ms` probe, `20000 ms` request), search limits (`25` default, `100` max) and the quota message. No token, cookie value, email or account id.
 
 ### Per-user session — `ZlibSession`
 
@@ -167,20 +168,22 @@ Fields: `appUserId`, `remixUserId`, `remixUserKey`, `email`, `personalDomain`, `
 
 `EncryptedZlibSessionStore` keeps one encrypted blob per `appUserId` in `zlib_session_store` SharedPreferences. Encryption is AES-256-GCM with a non-exportable Android Keystore key (`KeystoreCipher`). Excluded from cloud backup and device transfer. Never synced.
 
-### Webview-only login — `ZlibWebLoginScreen`
+### Native login — `ZlibLoginScreen` / `ZlibAuthRepository`
 
-1. Loads `https://z-library.ec/`.
-2. Sets `CookieManager.setAcceptCookie(true)` and `setAcceptThirdPartyCookies(webView, true)` before load.
-3. On every `onPageFinished`, reads `CookieManager.getCookie(url)` and parses it.
-4. Login is complete only when **both** `remix_userid` and `remix_userkey` are present. Detection is by cookie, never by URL or title.
-5. Finalize: probe public domain → probe reader domain → `GET /eapi/user/profile` to seed quota → prompt for `personalDomain` if missing → write encrypted session → close.
-6. The app **never** calls `/eapi/user/login` and never performs a programmatic email/password login.
+1. The app is the client; the EAPI is the backend. Every Z-Library screen is native Compose and the user never sees the Z-Library website. There is no WebView, no `CookieManager`, no embedded web content.
+2. On submit, the app probes a public domain, then sends **one** form-encoded `POST {publicDomain}/eapi/user/login` with `email=<email>&password=<password>` (`Content-Type: application/x-www-form-urlencoded`, static mobile UA). `/eapi/user/login` is never probed, never called automatically and never retried on failure.
+3. Success (`success: 1`): `remix_userid` / `remix_userkey` are read from the JSON root or `user` object (Set-Cookie response headers are a fallback), email/user fields are captured, `GET /eapi/user/profile` seeds `downloadsLimit` / `downloadsUsed` (four auth shapes: headers, headers + cookie, cookie only, query params), and the personal domain is taken from the login response (`domain`, `personal_domain`, `personalDomain`) or the profile.
+4. If no personal domain is found, a native step asks for it ("Personal domain (from your Z-Library registration email)"), normalised to `https://`; **Skip** saves an empty personal domain and `/file` falls back to the healthy public host. The domain can be edited later in Profile.
+5. The `ZlibSession` is written to `EncryptedZlibSessionStore` keyed by `appUserId`. The password is never stored — only the session tokens, encrypted.
+6. Failures: wrong credentials → inline error under the fields, email kept, password cleared; rate limit (HTTP 429 or "too many") → "Too many attempts. Try again later." with no auto-retry; captcha/challenge (HTML body, HTTP 403 or challenge markers) → "Z-Library requires verification. Sign in at z-library.ec in your browser, then try again." and stop cleanly (no WebView, no bypass); network error → Retry button keeping the form state.
+7. **Deviation:** if the EAPI indicates two-factor authentication, the login form shows a verification-code field and posts `code=<code>` as an additional form field to `/eapi/user/login` (one request per user action).
 
 ### Domain probing — `DomainProber`
 
 - Public: `GET {candidate}/eapi/info/domains`; healthy = HTTP 200 and JSON containing `domains`. First healthy candidate wins.
-- Reader: `HEAD {candidate}`; healthy = HTTP 200. First healthy candidate wins.
-- Re-probe public domain on network/5xx failure; re-probe reader domain only when the reader redirect fails.
+- Reader: `HEAD {candidate}`; healthy = HTTP 200..399 (the reader host is not used by the native flow, which reads downloaded files in the native reader).
+- Runs on login, and is re-probed on network/5xx failure during search/details/download (`ZlibProvider.withPublicDomain` swaps to a healthy host and retries once).
+- Every probe sends the static mobile UA (Cloudflare rejects OkHttp's default UA with 403).
 - Seed lists are candidates only; no live host is hardcoded.
 
 ### Quota — `QuotaPolicy` / `Quota`
@@ -193,27 +196,54 @@ Fields: `appUserId`, `remixUserId`, `remixUserKey`, `email`, `personalDomain`, `
 ### Session expiry
 
 - Auth failure markers: `Please login` or `success:0`.
-- On auth failure: no retry of the same call; `expiresAt` is set, download counters are cleared, and the UI prompts for webview re-login.
+- On auth failure: no retry of the same call; `expiresAt` is set, download counters are cleared, and the UI prompts for native re-login ("Sign in again"). The app never re-logs in with a stored password (it does not store one).
 - Network/5xx failures re-probe the public domain and retry once; they never trigger re-login.
+
+### Native search — `ZlibSearchScreen`
+
+- Search input is debounced 300 ms; `POST {publicDomain}/eapi/book/search` with `message=<query>&page=<n>&limit=25` and the session headers + mobile UA.
+- Native result cards show cover (EAPI cover URL when present), title, author, year, language, format badge and size; "Load more" paginates; loading, empty, error+Retry and session-expired states are native Compose.
+- Results are cached into the catalogue (`BookSearchRepository.cache`) so Z-Library books appear in Discover, Summaries and Library search.
+
+### Native book detail — `ZlibBookDetailScreen`
+
+- `GET {publicDomain}/eapi/book/{id}/{hash}` on open; native metadata (title, authors, year, language, format, size, cleaned description, cover).
+- Quota indicator "X of Y downloads left today" from the session counters, refreshed via `GET /eapi/user/profile` (also refreshed before every download).
+- Actions: **Download**, **Read** (enabled only when a local file exists; otherwise disabled with the note "Download the book to read it in the native reader"), **Save to Library**, **Like**.
+- When the quota is exhausted the Download button is disabled and the exact message `Daily Z-Library download limit reached. Resets at 00:00 UTC.` is shown.
 
 ### Download path
 
-1. Refresh quota via profile.
-2. `GET {personalDomain}/eapi/book/{id}/{hash}/file` with the session's remix headers. `/file` always goes to `personalDomain`.
-3. Parse `downloadLink` (or `file.downloadLink`).
-4. `ZlibDownloadManager` fetches the link immediately from the same device, streams it to `filesDir/books/`, hashes it, and records only the path in Room. The link is never cached, persisted, or sent to a backend.
-5. `downloadsUsed` is incremented in the session store.
+1. Tap **Download** → `ZlibDownloadCoordinator` starts `ZlibDownloadService` as a foreground service with a quiet, low-importance progress notification (no modal, no sound).
+2. `ZlibDownloadManager` refreshes quota via `GET /eapi/user/profile`; if `downloads_today >= downloads_limit` it fails with the quota message and stops.
+3. `GET {personalDomain}/eapi/book/{id}/{hash}/file` with the session's remix headers (falls back to the healthy public host when no personal domain is set). A 404/403/410 on the file link re-resolves once; the link is never reused or cached.
+4. The returned link is fetched immediately from the same device, streamed to `filesDir/books/`, and hashed. The link is never cached, persisted, or sent to a backend.
+5. On completion the book is upserted into the Room library (`locallyImported = true`, local path recorded in `ImportedFileEntity`), `downloadsUsed` is incremented in the session store, and a quiet "Downloaded" notification is posted.
+6. Failures surface natively (error card in the detail screen + notification with a **Retry** action that starts a fresh resolve on explicit tap).
 
-### Reader path (zero quota)
+### Reader path (native only)
 
-`{readerDomain}/?source={sha256}` — opened in `ZlibReaderScreen` WebView. Uses no download quota.
+Downloaded EPUB/PDF/TXT/CBZ opens in the Phase 3 native reader engine (`ReaderScreen`). The Z-Library online reader (`{readerDomain}/?source={sha256}`) is not used and `ZlibProvider.readerUrl` has been removed.
 
 ### Provider mapping — `ZlibProvider`
 
 - `source = "zlib"`, `sourceId = "{id}:{hash}"`, `license = "shadow"`.
 - Maps `title`, `author` (split on `, ; & /`), `year`, `language`, `extension` → formats, `filesizeString` → size, `md5`, `sha256`.
-- Availability: `metadata = true`, `preview = true`, `download = true`, `borrow = false`.
-- Suspend API: `search(...)`, `details(id, hash)`, `quota()`, `downloadUrl(id, hash)`, `readerUrl(sha256)`.
+- Availability: `metadata = true`, `preview = false`, `download = true`, `borrow = false`.
+- Suspend API: `search(...)`, `details(id, hash)`, `quota()`, `downloadUrl(id, hash)`, `coverUrl(book)`.
+
+### Verification checklist
+
+1. `grep -rniE "WebView|WebViewClient|CookieManager|AndroidView|onPageFinished" app/src/main/java/com/vellum/reader/data/provider/zlib app/src/main/java/com/vellum/reader/ui/screens/zlib` → zero hits.
+2. `ZlibLoginScreen` is pure Compose (no `AndroidView`, no WebView, no browser hand-off button).
+3. `ZlibSearchScreen`, `ZlibBookDetailScreen` and the download flow are native Compose using the app design system.
+4. Login POSTs form-encoded `email` + `password` to `/eapi/user/login`, once per user action.
+5. The session is populated from the login response fields / Set-Cookie headers, not from a WebView cookie jar.
+6. `DomainProber` runs on login and on network/5xx failure.
+7. Quota is refreshed and checked before every download.
+8. The reader path uses the native reader engine, never a webview or the reader redirect URL.
+9. No Z-Library credentials are logged, synced to Supabase/Neon, or embedded in the app.
+10. CI builds and runs the unit tests on GitHub Actions.
 
 ---
 
@@ -291,7 +321,7 @@ Workflow: `.github/workflows/android.yml`
 | **0 (done)** | Foundation, design system, Room, providers, Supabase scaffolding, file import, Z-Library scaffolding, CI APK |
 | **1 (done)** | Six reference screens with real navigation and interactions |
 | **2 (done)** | Google Books, Open Library, Internet Archive connectors; search UI; Z-Library search/download/reader wiring |
-| **3 (done)** | EPUB/PDF/TXT/CBZ reading engine, paper textures, page curvature, typography controls, Z-Library online reader WebView |
+| **3 (done)** | EPUB/PDF/TXT/CBZ reading engine, paper textures, page curvature, typography controls, native Z-Library reader path (download → native reader) |
 | 4 | Personalised, continuously expanding summary library |
 | 5 | Accounts, sync, likes, bookmarks, collections, recommendations |
 | 6 | Performance, animations, accessibility, testing, release APK |
@@ -367,3 +397,17 @@ Workflow: `.github/workflows/android.yml`
 - **New `ZlibSiteScreen` wrapper** around z-lib.sk: in-app WebView with our top bar, back handling, loading bar, mobile UA, JS/DOM storage, popup windows, safe-browsing off and Cloudflare "Ignore & Proceed" auto-click. Used for z-lib.sk home, search (`/s/{query}`), and book pages (`/book/{id}/{hash}`) — so the site's own organised reader runs inside Vellum without login.
 - **Entry points:** Discover "Z-Library" card (home) and "Search z-lib.sk" row on every search; Profile "Browse z-lib.sk"; Book detail "Read online · no login" (reader URL when sha256 exists, otherwise the z-lib.sk book page). Login is now only needed for EAPI downloads/search.
 - Tests: `ZlibSiteUrlsTest`.
+
+### 0.9.0 — native Z-Library: no WebView anywhere
+
+- **Removed every WebView from the Z-Library flow.** Deleted `ZlibWebLoginScreen`, `ZlibReaderScreen`, `ZlibSiteScreen`, `ZlibLoginFinalizer`, `ZlibCookieParser`, `ZlibSiteUrls` and their tests. No `WebView`, `WebViewClient`, `CookieManager`, `AndroidView` or `onPageFinished` remains in `data/provider/zlib/**` or `ui/screens/zlib/**`.
+- **Native login.** `ZlibLoginScreen` is a pure Compose email/password form (email keyboard, password visibility toggle, inline errors, optional verification-code field for 2FA, optional personal-domain step). `ZlibAuthRepository` sends one form-encoded `POST /eapi/user/login` per user action, captures `remix_userid` / `remix_userkey` from the response (JSON or Set-Cookie headers), seeds quota from `/eapi/user/profile`, probes domains on login, and stores only the encrypted session — never the password.
+- **Native search.** `ZlibSearchScreen` with 300 ms debounce, `POST /eapi/book/search` pagination (25 per page), native cards (cover, title, author, year, language, format, size) and native loading/empty/error/session-expired states.
+- **Native book detail.** `ZlibBookDetailScreen` / `BookDetailRoute` route Z-Library books to a native detail screen with `GET /eapi/book/{id}/{hash}` metadata, a "X of Y downloads left today" quota indicator refreshed from profile, Download, Read (native reader, enabled only when downloaded), Save to Library and Like.
+- **Native download.** `ZlibDownloadCoordinator` + `ZlibDownloadService` (foreground, `dataSync` type, low-importance progress notification, Retry action on failure). Quota is refreshed before every `/file` resolve; the single-use link is fetched on-device, streamed to app storage, imported into Room and never cached or sent to a backend. 404/403/410 re-resolves once.
+- **Removed the online reader.** `ZlibProvider.readerUrl` is gone; the reader redirect path is never used. Downloaded books open in the Phase 3 native reader.
+- **Error handling.** Wrong credentials, rate limit, captcha/challenge, network error, expired session, dead public domain (re-probe once), exhausted quota and expired file link each have explicit native states; no silent fallbacks and no automatic re-login.
+- **Navigation/entry points.** Discover "Z-Library" card and search row, Profile "Search Z-Library" and the new `zlib_home?query=` / `zlib_login` routes all open the native screens. `BookDetailRoute` dispatches Z-Library books to the native detail screen; the generic detail screen no longer contains Z-Library or online-reader code.
+- **Manifest.** Added `FOREGROUND_SERVICE` and `FOREGROUND_SERVICE_DATA_SYNC` permissions and the `ZlibDownloadService` declaration.
+- **Tests.** New `ZlibAuthRepositoryTest` (form login, Set-Cookie fallback, personal domain from response/profile, invalid credentials, rate limit, challenge HTML/403, 2FA code field, network error, blank credentials, personal-domain step, domain helpers); `ZlibSessionTest` updated for `ZlibDomains`.
+- Version 0.9.0.

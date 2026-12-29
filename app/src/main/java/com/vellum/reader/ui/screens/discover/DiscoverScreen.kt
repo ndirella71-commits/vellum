@@ -54,7 +54,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.vellum.reader.data.provider.zlib.ZlibSiteUrls
 import com.vellum.reader.di.AppContainer
 import com.vellum.reader.domain.model.Book
 import com.vellum.reader.domain.model.Summary
@@ -77,7 +76,7 @@ fun DiscoverScreen(
     onOpenBook: (String) -> Unit,
     onOpenSummary: (String) -> Unit,
     onOpenSummaries: () -> Unit,
-    onOpenZlibSite: (String, String) -> Unit,
+    onOpenZlibHome: (String) -> Unit,
 ) {
     val viewModel: DiscoverViewModel = viewModel(
         factory = viewModelFactory {
@@ -219,12 +218,7 @@ fun DiscoverScreen(
                     modifier = Modifier.fillMaxWidth(),
                     shape = VellumShapes.medium,
                     contentPadding = PaddingValues(12.dp),
-                    onClick = {
-                        onOpenZlibSite(
-                            ZlibSiteUrls.searchUrl(state.searchedQuery),
-                            "Z-Library: ${state.searchedQuery}",
-                        )
-                    },
+                    onClick = { onOpenZlibHome(state.searchedQuery) },
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -238,12 +232,12 @@ fun DiscoverScreen(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Search z-lib.sk",
+                                text = "Search Z-Library",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = VellumColors.Ivory,
                             )
                             Text(
-                                text = "Open Z-Library results in-app and read without login",
+                                text = "Search Z-Library in-app and read in the native reader",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = VellumColors.Slate,
                             )
@@ -320,7 +314,7 @@ fun DiscoverScreen(
                             modifier = Modifier.fillMaxWidth(),
                             shape = VellumShapes.medium,
                             contentPadding = PaddingValues(12.dp),
-                            onClick = { onOpenZlibSite(ZlibSiteUrls.homeUrl(), "Z-Library") },
+                            onClick = { onOpenZlibHome("") },
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -339,7 +333,7 @@ fun DiscoverScreen(
                                         color = VellumColors.Ivory,
                                     )
                                     Text(
-                                        text = "Browse z-lib.sk and read in-app without login",
+                                        text = "Search Z-Library in-app and read in the native reader",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = VellumColors.Slate,
                                     )

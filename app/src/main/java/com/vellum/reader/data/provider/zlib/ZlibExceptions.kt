@@ -1,6 +1,6 @@
 package com.vellum.reader.data.provider.zlib
 
-/** Server explicitly said the session is no longer valid. Re-login via webview only. */
+/** Server explicitly said the session is no longer valid. Re-login through the native sign-in screen. */
 class ZlibAuthException(
     message: String = "Z-Library session expired. Sign in again to continue.",
 ) : Exception(message)

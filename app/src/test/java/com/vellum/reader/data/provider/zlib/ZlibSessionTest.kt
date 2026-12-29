@@ -69,11 +69,11 @@ class ZlibSessionTest {
 
     @Test
     fun `personal domain normalisation`() {
-        assertEquals("https://personal.example", ZlibLoginFinalizer.normalizeDomain("personal.example"))
-        assertEquals("https://personal.example", ZlibLoginFinalizer.normalizeDomain("  https://personal.example/  "))
-        assertEquals("http://personal.example", ZlibLoginFinalizer.normalizeDomain("http://personal.example"))
-        assertNull(ZlibLoginFinalizer.normalizeDomain(""))
-        assertNull(ZlibLoginFinalizer.normalizeDomain("   "))
-        assertNull(ZlibLoginFinalizer.normalizeDomain("not-a-domain"))
+        assertEquals("https://personal.example", ZlibDomains.normalizeDomain("personal.example"))
+        assertEquals("https://personal.example", ZlibDomains.normalizeDomain("  https://personal.example/  "))
+        assertEquals("http://personal.example", ZlibDomains.normalizeDomain("http://personal.example"))
+        assertNull(ZlibDomains.normalizeDomain(""))
+        assertNull(ZlibDomains.normalizeDomain("   "))
+        assertNull(ZlibDomains.normalizeDomain("not-a-domain"))
     }
 }

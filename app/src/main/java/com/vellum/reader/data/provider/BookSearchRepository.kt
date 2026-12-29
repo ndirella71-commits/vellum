@@ -35,6 +35,9 @@ interface BookSearchRepository {
 
     suspend fun recordSearch(query: String)
 
+    /** Caches provider results locally; Z-Library screens call this after EAPI search. */
+    suspend fun cache(books: List<Book>)
+
     suspend fun clearSearchHistory()
 
     fun observeSearchHistory(limit: Int = 20): Flow<List<SearchHistoryEntry>>
@@ -101,7 +104,7 @@ class DefaultBookSearchRepository(
             rows.map { SearchHistoryEntry(id = it.id, query = it.query, searchedAt = it.searchedAt) }
         }
 
-    private suspend fun cache(books: List<Book>) {
+    override suspend fun cache(books: List<Book>) {
         if (books.isEmpty()) return
         val now = clock.nowMs()
         bookDao.upsertAll(books.map { it.toEntity(now) })

@@ -48,8 +48,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.vellum.reader.data.provider.zlib.ZlibDownloadManager
-import com.vellum.reader.data.provider.zlib.ZlibSiteUrls
 import com.vellum.reader.di.AppContainer
 import com.vellum.reader.domain.model.Book
 import com.vellum.reader.ui.components.BookCover
@@ -57,7 +55,6 @@ import com.vellum.reader.ui.components.GhostButton
 import com.vellum.reader.ui.components.GlassCard
 import com.vellum.reader.ui.components.GlassPill
 import com.vellum.reader.ui.components.GoldButton
-import com.vellum.reader.ui.components.QuotaBadge
 import com.vellum.reader.ui.components.SectionHeader
 import com.vellum.reader.ui.screens.discover.sourceLabel
 import com.vellum.reader.ui.theme.VellumColors
@@ -70,10 +67,7 @@ fun BookDetailScreen(
     bookId: String,
     onBack: () -> Unit,
     onOpenReader: (String) -> Unit,
-    onOpenZlibLogin: () -> Unit,
-    onOpenZlibReader: (String) -> Unit,
     onOpenWebReader: (String, String) -> Unit,
-    onOpenZlibSite: (String, String) -> Unit,
 ) {
     val viewModel: BookDetailViewModel = viewModel(
         key = "book-$bookId",
@@ -269,66 +263,7 @@ fun BookDetailScreen(
                     Spacer(Modifier.height(12.dp))
                 }
 
-                if (book.source == "zlib") {
-                    val session = state.zlibSession
-                    val sourceParts = ZlibDownloadManager.splitSourceId(book.sourceId)
-                    val zlibId = sourceParts?.first.orEmpty()
-                    val zlibHash = sourceParts?.second.orEmpty()
-                    val sha256 = book.sha256
-                    if (session != null && !session.isExpired) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(
-                                text = "Z-Library quota",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = VellumColors.Slate,
-                            )
-                            state.quota?.let { quota -> QuotaBadge(quota = quota) }
-                        }
-                        Spacer(Modifier.height(10.dp))
-                    }
-                    if (state.localFile != null) {
-                        GoldButton(
-                            text = "Read",
-                            onClick = { onOpenReader(bookId) },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Spacer(Modifier.height(10.dp))
-                    }
-                    // z-lib.sk's own reader works without login; it is the default reading path.
-                    GoldButton(
-                        text = "Read online · no login",
-                        onClick = {
-                            when {
-                                !sha256.isNullOrBlank() -> onOpenZlibReader(sha256)
-                                zlibId.isNotBlank() && zlibHash.isNotBlank() ->
-                                    onOpenZlibSite(ZlibSiteUrls.bookPageUrl(zlibId, zlibHash), book.title)
-                                else -> onOpenZlibSite(ZlibSiteUrls.searchUrl(book.title), book.title)
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    if (session == null || session.isExpired) {
-                        GhostButton(
-                            text = "Sign in to download",
-                            onClick = onOpenZlibLogin,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Spacer(Modifier.height(10.dp))
-                    } else if (state.localFile == null) {
-                        GhostButton(
-                            text = if (state.downloading) "Preparing…" else "Download & Read",
-                            onClick = { viewModel.openOrDownload { onOpenReader(it) } },
-                            enabled = !state.downloading,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Spacer(Modifier.height(10.dp))
-                    }
-                } else if (state.localFile != null) {
+                if (state.localFile != null) {
                     GoldButton(
                         text = "Read",
                         onClick = { onOpenReader(bookId) },

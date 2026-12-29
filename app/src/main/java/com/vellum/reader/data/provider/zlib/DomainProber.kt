@@ -12,7 +12,7 @@ class DomainProber(
     private val timeoutMs: Long = ZlibConstants.PROBE_TIMEOUT_MS,
 ) {
     // Cloudflare rejects OkHttp's default UA with 403 on the reader hosts, so every probe
-    // carries the same static mobile UA the WebView uses.
+    // carries the same static mobile UA the app sends on every EAPI call.
     private val probeHeaders = mapOf(
         ZlibConstants.HEADER_USER_AGENT to ZlibConstants.USER_AGENT_MOBILE,
     )

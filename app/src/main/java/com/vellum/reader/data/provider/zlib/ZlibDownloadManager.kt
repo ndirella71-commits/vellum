@@ -17,22 +17,30 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
+import java.io.IOException
 import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 sealed interface DownloadResult {
     data class Success(val localPath: String, val format: ReaderFormat) : DownloadResult
-    data class Failure(val message: String, val needsLogin: Boolean = false) : DownloadResult
+    data class Failure(
+        val message: String,
+        val needsLogin: Boolean = false,
+        val retryable: Boolean = true,
+    ) : DownloadResult
 }
 
 /**
  * Device-side Z-Library download: resolve the IP-bound link, fetch it immediately from this
  * device, store the bytes in app-managed storage, and record only the path in Room.
+ * A 404/403/410 on the file link re-resolves once; the link itself is never cached or reused.
  */
 class ZlibDownloadManager(
     private val context: Context,
     private val provider: ZlibProvider,
+    private val store: ZlibSessionStore,
+    private val appUserIdProvider: suspend () -> String,
     private val bookDao: BookDao,
     private val authorDao: AuthorDao,
     private val importedFileDao: ImportedFileDao,
@@ -40,101 +48,148 @@ class ZlibDownloadManager(
     private val clock: TimeProvider = TimeProvider.Default,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
-    suspend fun download(book: Book): DownloadResult = withContext(ioDispatcher) {
-        val (id, hash) = splitSourceId(book.sourceId)
-            ?: return@withContext DownloadResult.Failure("This record is missing its Z-Library reference.")
+    suspend fun download(book: Book, onProgress: (Float) -> Unit = {}): DownloadResult =
+        withContext(ioDispatcher) {
+            val (id, hash) = splitSourceId(book.sourceId)
+                ?: return@withContext DownloadResult.Failure(
+                    "This record is missing its Z-Library reference.",
+                    retryable = false,
+                )
+            val extension = book.formats.firstOrNull()?.lowercase()?.takeIf { it in SUPPORTED_EXTENSIONS } ?: "epub"
+            val format = ReaderFormat.fromFileName("book.$extension")
+            val booksDir = File(context.filesDir, "books").apply { mkdirs() }
 
-        val link = try {
-            provider.downloadUrl(id, hash)
-        } catch (e: ZlibQuotaExceededException) {
-            return@withContext DownloadResult.Failure(ZlibConstants.QUOTA_EXHAUSTED_MESSAGE)
-        } catch (e: ZlibAuthException) {
-            return@withContext DownloadResult.Failure(
-                e.message ?: "Z-Library session expired.",
-                needsLogin = true,
-            )
-        } catch (e: Exception) {
-            return@withContext DownloadResult.Failure(e.message ?: "Could not resolve the download link.")
-        }
+            var savedFile: File? = null
+            var savedBytes = 0L
+            var savedSha256 = ""
+            var lastFailure: DownloadResult.Failure? = null
 
-        val extension = book.formats.firstOrNull()?.lowercase()?.takeIf { it in SUPPORTED_EXTENSIONS } ?: "epub"
-        val format = ReaderFormat.fromFileName("book.$extension")
-        val booksDir = File(context.filesDir, "books").apply { mkdirs() }
-        val target = File(booksDir, "${UUID.randomUUID()}.$extension")
-        val digest = MessageDigest.getInstance("SHA-256")
-        var bytes = 0L
-        try {
-            val request = Request.Builder()
-                .url(link)
-                .header("User-Agent", ZlibConstants.USER_AGENT_MOBILE)
-                .get()
-                .build()
-            httpClient.newBuilder()
-                .callTimeout(120, TimeUnit.SECONDS)
-                .connectTimeout(20, TimeUnit.SECONDS)
-                .readTimeout(120, TimeUnit.SECONDS)
-                .build()
-                .newCall(request)
-                .execute()
-                .use { response ->
-                    if (!response.isSuccessful) {
-                        target.delete()
-                        return@withContext DownloadResult.Failure("Download failed (HTTP ${response.code}).")
-                    }
-                    val body = response.body
-                    if (body == null) {
-                        target.delete()
-                        return@withContext DownloadResult.Failure("Empty download response.")
-                    }
-                    body.byteStream().use { input ->
-                        target.outputStream().use { output ->
-                            val buffer = ByteArray(64 * 1024)
-                            while (true) {
-                                val read = input.read(buffer)
-                                if (read <= 0) break
-                                output.write(buffer, 0, read)
-                                digest.update(buffer, 0, read)
-                                bytes += read
+            for (attempt in 0 until 2) {
+                val link = try {
+                    provider.downloadUrl(id, hash)
+                } catch (e: ZlibQuotaExceededException) {
+                    return@withContext DownloadResult.Failure(
+                        ZlibConstants.QUOTA_EXHAUSTED_MESSAGE,
+                        retryable = false,
+                    )
+                } catch (e: ZlibAuthException) {
+                    return@withContext DownloadResult.Failure(
+                        e.message ?: "Z-Library session expired.",
+                        needsLogin = true,
+                        retryable = false,
+                    )
+                } catch (e: Exception) {
+                    return@withContext DownloadResult.Failure(
+                        e.message ?: "Could not resolve the download link.",
+                        retryable = true,
+                    )
+                }
+
+                val file = File(booksDir, "${UUID.randomUUID()}.$extension")
+                val digest = MessageDigest.getInstance("SHA-256")
+                var copied = 0L
+                var expired = false
+                try {
+                    val request = Request.Builder()
+                        .url(link)
+                        .header(ZlibConstants.HEADER_USER_AGENT, ZlibConstants.USER_AGENT_MOBILE)
+                        .get()
+                        .build()
+                    httpClient.newBuilder()
+                        .callTimeout(180, TimeUnit.SECONDS)
+                        .connectTimeout(20, TimeUnit.SECONDS)
+                        .readTimeout(180, TimeUnit.SECONDS)
+                        .build()
+                        .newCall(request)
+                        .execute()
+                        .use { response ->
+                            if (response.code == 404 || response.code == 403 || response.code == 410) {
+                                expired = true
+                                return@use
+                            }
+                            if (!response.isSuccessful) throw IOException("Download failed (HTTP ${response.code}).")
+                            val body = response.body ?: throw IOException("Empty download response.")
+                            val total = body.contentLength().takeIf { it > 0L }
+                            body.byteStream().use { input ->
+                                file.outputStream().use { output ->
+                                    val buffer = ByteArray(64 * 1024)
+                                    while (true) {
+                                        val read = input.read(buffer)
+                                        if (read <= 0) break
+                                        output.write(buffer, 0, read)
+                                        digest.update(buffer, 0, read)
+                                        copied += read
+                                        if (total != null) {
+                                            onProgress((copied.toFloat() / total).coerceIn(0f, 1f))
+                                        }
+                                    }
+                                }
                             }
                         }
-                    }
+                } catch (e: Exception) {
+                    file.delete()
+                    return@withContext DownloadResult.Failure(
+                        e.message ?: "Download failed.",
+                        retryable = true,
+                    )
                 }
-        } catch (e: Exception) {
-            target.delete()
-            return@withContext DownloadResult.Failure(e.message ?: "Download failed.")
-        }
-        if (bytes == 0L) {
-            target.delete()
-            return@withContext DownloadResult.Failure("The downloaded file was empty.")
-        }
 
-        val sha256 = digest.digest().joinToString("") { "%02x".format(it) }
-        val now = clock.nowMs()
-        val updated = book.copy(
-            formats = listOf(extension),
-            size = formatSize(bytes),
-            sha256 = book.sha256 ?: sha256,
-            availability = book.availability.copy(locallyImported = true),
-        )
-        bookDao.upsert(updated.toEntity(now))
-        authorDao.upsertAll(updated.toAuthorEntities())
-        authorDao.upsertCrossRefs(updated.toAuthorRefs())
-        importedFileDao.upsert(
-            ImportedFileEntity(
-                id = UUID.randomUUID().toString(),
-                bookId = book.id,
-                sourceUri = "zlib",
-                localPath = target.absolutePath,
-                originalName = "${book.title}.$extension",
-                mimeType = null,
-                format = format.name,
-                sizeBytes = bytes,
-                sha256 = sha256,
-                importedAt = now,
-            ),
-        )
-        DownloadResult.Success(localPath = target.absolutePath, format = format)
-    }
+                if (expired) {
+                    file.delete()
+                    lastFailure = DownloadResult.Failure(
+                        "The download link expired. Try again to get a fresh link.",
+                        retryable = true,
+                    )
+                    if (attempt == 0) continue
+                    return@withContext lastFailure
+                }
+                if (copied == 0L) {
+                    file.delete()
+                    return@withContext DownloadResult.Failure(
+                        "The downloaded file was empty.",
+                        retryable = true,
+                    )
+                }
+                savedFile = file
+                savedBytes = copied
+                savedSha256 = digest.digest().joinToString("") { "%02x".format(it) }
+                break
+            }
+
+            val target = savedFile ?: return@withContext (
+                lastFailure ?: DownloadResult.Failure("Download failed.", retryable = true)
+            )
+            val now = clock.nowMs()
+            val updated = book.copy(
+                formats = listOf(extension),
+                size = formatSize(savedBytes),
+                sha256 = book.sha256 ?: savedSha256,
+                availability = book.availability.copy(locallyImported = true, download = true),
+            )
+            bookDao.upsert(updated.toEntity(now))
+            authorDao.upsertAll(updated.toAuthorEntities())
+            authorDao.upsertCrossRefs(updated.toAuthorRefs())
+            importedFileDao.upsert(
+                ImportedFileEntity(
+                    id = UUID.randomUUID().toString(),
+                    bookId = book.id,
+                    sourceUri = "zlib",
+                    localPath = target.absolutePath,
+                    originalName = "${book.title}.$extension",
+                    mimeType = format.mimeTypes.firstOrNull(),
+                    format = format.name,
+                    sizeBytes = savedBytes,
+                    sha256 = savedSha256,
+                    importedAt = now,
+                ),
+            )
+            // Count the completed download against this user's session budget.
+            store.update(appUserIdProvider()) { session ->
+                session.copy(downloadsUsed = session.downloadsUsed + 1)
+            }
+            onProgress(1f)
+            DownloadResult.Success(localPath = target.absolutePath, format = format)
+        }
 
     companion object {
         private val SUPPORTED_EXTENSIONS = setOf("epub", "pdf", "txt", "cbz", "cbr", "mobi")

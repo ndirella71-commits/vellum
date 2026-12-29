@@ -10,7 +10,7 @@ object ZlibConstants {
 
     // EAPI endpoint paths.
     const val PATH_DOMAINS = "/eapi/info/domains"
-    const val PATH_LOGIN = "/eapi/user/login" // documented for completeness; NEVER called by the app
+    const val PATH_LOGIN = "/eapi/user/login" // called once per explicit user sign-in; never probed or retried
     const val PATH_SEARCH = "/eapi/book/search"
     const val PATH_PROFILE = "/eapi/user/profile"
     const val PATH_BOOK = "/eapi/book/{id}/{hash}"
@@ -42,7 +42,7 @@ object ZlibConstants {
     const val HEADER_USER_KEY = "remix-userkey"
     const val HEADER_USER_AGENT = "User-Agent"
 
-    // Cookie names used to detect webview login completion.
+    // Token names used by the EAPI Set-Cookie fallback and profile auth.
     const val COOKIE_USER_ID = "remix_userid"
     const val COOKIE_USER_KEY = "remix_userkey"
 
@@ -81,17 +81,6 @@ object ZlibConstants {
     const val REQUEST_TIMEOUT_MS = 20000L
     const val SEARCH_LIMIT_DEFAULT = 25
     const val SEARCH_LIMIT_MAX = 100
-
-    // Webview login entry. The homepage opens a modal that WebView cannot render reliably,
-    // so the direct login page is loaded first and the other hosts are fallbacks.
-    const val LOGIN_ENTRY_URL = "https://z-lib.sk/login"
-    val LOGIN_ENTRY_CANDIDATES: List<String> = listOf(
-        "https://z-lib.sk/login",
-        "https://z-library.bz/login",
-        "https://z-library.ec/login",
-        "https://z-lib.gs/login",
-        "https://z-lib.fm/login",
-    )
 
     const val QUOTA_EXHAUSTED_MESSAGE = "Daily Z-Library download limit reached. Resets at 00:00 UTC."
 }
