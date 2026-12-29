@@ -52,14 +52,14 @@ fun VellumChip(
             Icon(
                 imageVector = leadingIcon,
                 contentDescription = null,
-                tint = if (selected) VellumColors.Ink else VellumColors.IvoryMuted,
+                tint = if (selected) VellumColors.OnGold else VellumColors.IvoryMuted,
                 modifier = Modifier.size(16.dp),
             )
         }
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
-            color = if (selected) VellumColors.Ink else VellumColors.IvoryMuted,
+            color = if (selected) VellumColors.OnGold else VellumColors.IvoryMuted,
         )
     }
 }

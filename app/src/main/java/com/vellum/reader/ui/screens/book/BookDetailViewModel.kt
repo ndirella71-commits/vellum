@@ -16,8 +16,11 @@ import com.vellum.reader.domain.model.BookDetails
 import com.vellum.reader.domain.model.Collection
 import com.vellum.reader.domain.model.ImportedFile
 import com.vellum.reader.domain.model.Quota
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -48,6 +51,9 @@ class BookDetailViewModel(
 
     private val _state = MutableStateFlow(BookDetailUiState())
     val uiState: StateFlow<BookDetailUiState> = _state.asStateFlow()
+
+    private val _openReader = MutableSharedFlow<String>(extraBufferCapacity = 1)
+    val openReader: SharedFlow<String> = _openReader.asSharedFlow()
 
     init {
         viewModelScope.launch {
@@ -134,8 +140,9 @@ class BookDetailViewModel(
                 is ContentResult.Ready -> {
                     refreshLocalFile()
                     _state.update {
-                        it.copy(downloading = false, message = "Downloaded. Ready to read in Vellum.")
+                        it.copy(downloading = false, message = "Downloaded. Opening in Vellum.")
                     }
+                    _openReader.tryEmit(bookId)
                 }
                 is ContentResult.NeedsLogin -> {
                     _state.update {

@@ -199,6 +199,40 @@ fun DiscoverScreen(
             }
         }
 
+        if (state.query.isBlank() && state.history.isNotEmpty()) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "Recent searches",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = VellumColors.Slate,
+                        )
+                        TextButton(onClick = viewModel::clearSearchHistory) {
+                            Text("Clear", color = VellumColors.Gold, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(state.history) { query ->
+                            GlassPill(
+                                modifier = Modifier.clickable { viewModel.searchFor(query) },
+                            ) {
+                                Text(
+                                    text = query,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = VellumColors.IvoryMuted,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(DiscoverMode.entries) { mode ->
@@ -335,41 +369,16 @@ fun DiscoverScreen(
                 }
 
                 else -> {
-                    if (state.history.isNotEmpty()) {
-                        item {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(
-                                    text = "Recent searches",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = VellumColors.Slate,
-                                )
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    items(state.history) { query ->
-                                        GlassPill(
-                                            modifier = Modifier.clickable { viewModel.searchFor(query) },
-                                        ) {
-                                            Text(
-                                                text = query,
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = VellumColors.IvoryMuted,
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        item {
-                            EmptyState(
-                                icon = Icons.Outlined.Search,
-                                title = when (state.mode) {
-                                    DiscoverMode.Authors -> "Search by author"
-                                    DiscoverMode.Trending -> "Trending books"
-                                    else -> "Hidden gems"
-                                },
-                                message = "Type a name or topic above and tap Search.",
-                            )
-                        }
+                    item {
+                        EmptyState(
+                            icon = Icons.Outlined.Search,
+                            title = when (state.mode) {
+                                DiscoverMode.Authors -> "Search by author"
+                                DiscoverMode.Trending -> "Trending books"
+                                else -> "Hidden gems"
+                            },
+                            message = "Type a name or topic above and tap Search.",
+                        )
                     }
                 }
             }

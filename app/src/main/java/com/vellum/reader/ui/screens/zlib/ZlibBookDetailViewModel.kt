@@ -3,6 +3,7 @@ package com.vellum.reader.ui.screens.zlib
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.vellum.reader.data.provider.BookMetadataRepository
+import com.vellum.reader.data.provider.zlib.DownloadResult
 import com.vellum.reader.data.provider.zlib.ZlibAuthException
 import com.vellum.reader.data.provider.zlib.ZlibDownloadCoordinator
 import com.vellum.reader.data.provider.zlib.ZlibDownloadManager
@@ -14,8 +15,11 @@ import com.vellum.reader.domain.model.Book
 import com.vellum.reader.domain.model.BookDetails
 import com.vellum.reader.domain.model.ImportedFile
 import com.vellum.reader.domain.model.Quota
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -30,10 +34,12 @@ data class ZlibBookDetailUiState(
     val session: ZlibSession? = null,
     val quota: Quota? = null,
     val downloading: Boolean = false,
+    val readingExternally: Boolean = false,
     val downloadProgress: Float = 0f,
     val downloadError: String? = null,
     val downloadNeedsLogin: Boolean = false,
     val downloadRetryable: Boolean = false,
+    val lastFailedRead: Boolean = false,
     val message: String? = null,
 )
 
@@ -44,10 +50,15 @@ class ZlibBookDetailViewModel(
     private val zlibProvider: ZlibProvider,
     private val zlibSessionManager: ZlibSessionManager,
     private val coordinator: ZlibDownloadCoordinator,
+    private val zlibDownloadManager: ZlibDownloadManager,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ZlibBookDetailUiState())
     val uiState: StateFlow<ZlibBookDetailUiState> = _state.asStateFlow()
+
+    /** Emits the book id when a download or external read is ready to open in the reader. */
+    private val _openReader = MutableSharedFlow<String>(extraBufferCapacity = 1)
+    val openReader: SharedFlow<String> = _openReader.asSharedFlow()
 
     init {
         viewModelScope.launch {
@@ -109,11 +120,13 @@ class ZlibBookDetailViewModel(
                                 downloading = false,
                                 downloadProgress = 1f,
                                 downloadError = null,
+                                lastFailedRead = false,
                                 message = "Downloaded. Ready to read.",
                             )
                         }
                         coordinator.clear(bookId)
                         refreshQuota()
+                        _openReader.tryEmit(bookId)
                     }
                     status.error != null -> _state.update {
                         it.copy(
@@ -121,6 +134,7 @@ class ZlibBookDetailViewModel(
                             downloadError = status.error,
                             downloadNeedsLogin = status.needsLogin,
                             downloadRetryable = status.retryable,
+                            lastFailedRead = false,
                         )
                     }
                 }
@@ -148,9 +162,54 @@ class ZlibBookDetailViewModel(
 
     fun download() {
         val book = _state.value.book ?: return
-        if (_state.value.downloading) return
+        if (_state.value.downloading || _state.value.readingExternally) return
         _state.update { it.copy(downloadError = null, message = null) }
         coordinator.start(book.id)
+    }
+
+    /**
+     * "Read externally": opens the book inside Vellum's own reader without saving it to the
+     * library or the Vellum folder. Uses the EAPI /file link into an app cache file.
+     */
+    fun readExternally() {
+        val book = _state.value.book ?: return
+        if (_state.value.readingExternally || _state.value.downloading) return
+        if (_state.value.localFile != null) {
+            _openReader.tryEmit(bookId)
+            return
+        }
+        _state.update {
+            it.copy(
+                readingExternally = true,
+                downloadProgress = 0f,
+                downloadError = null,
+                lastFailedRead = true,
+                message = null,
+            )
+        }
+        viewModelScope.launch {
+            val result = zlibDownloadManager.readToCache(book) { progress ->
+                _state.update { it.copy(downloadProgress = progress) }
+            }
+            when (result) {
+                is DownloadResult.Success -> {
+                    refreshLocalFile()
+                    _state.update {
+                        it.copy(readingExternally = false, downloadProgress = 1f, downloadError = null)
+                    }
+                    _openReader.tryEmit(bookId)
+                }
+                is DownloadResult.Failure -> _state.update {
+                    it.copy(
+                        readingExternally = false,
+                        downloadError = result.message,
+                        downloadNeedsLogin = result.needsLogin,
+                        downloadRetryable = result.retryable,
+                        lastFailedRead = true,
+                    )
+                }
+            }
+        }
     }
 
     fun toggleSaved() {

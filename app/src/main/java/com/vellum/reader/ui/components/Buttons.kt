@@ -52,14 +52,14 @@ fun GoldButton(
                 Icon(
                     imageVector = leadingIcon,
                     contentDescription = null,
-                    tint = if (enabled) VellumColors.Ink else VellumColors.Slate,
+                    tint = if (enabled) VellumColors.OnGold else VellumColors.Slate,
                     modifier = Modifier.size(18.dp),
                 )
             }
             Text(
                 text = text,
                 style = MaterialTheme.typography.labelLarge,
-                color = if (enabled) VellumColors.Ink else VellumColors.Slate,
+                color = if (enabled) VellumColors.OnGold else VellumColors.Slate,
             )
         }
     }

@@ -360,7 +360,7 @@ fun HomeScreen(
                                 Icon(
                                     imageVector = Icons.Outlined.Check,
                                     contentDescription = null,
-                                    tint = VellumColors.Ink,
+                                    tint = VellumColors.OnGold,
                                     modifier = Modifier.size(14.dp),
                                 )
                             }

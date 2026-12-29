@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudOff
@@ -36,6 +37,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
@@ -53,6 +56,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -68,6 +72,7 @@ import com.vellum.reader.ui.components.GoldButton
 import com.vellum.reader.ui.components.QuotaBadge
 import com.vellum.reader.ui.components.SectionHeader
 import com.vellum.reader.ui.theme.PlayfairFamily
+import com.vellum.reader.ui.theme.VellumAppearance
 import com.vellum.reader.ui.theme.VellumColors
 import com.vellum.reader.ui.theme.VellumSpacing
 import kotlin.math.roundToInt
@@ -104,6 +109,10 @@ fun ProfileScreen(
     var goalDraft by remember { mutableStateOf(30f) }
     var showDomainDialog by remember { mutableStateOf(false) }
     var showRemoveAllDialog by remember { mutableStateOf(false) }
+    var showAppearanceDialog by remember { mutableStateOf(false) }
+    var showReminderDialog by remember { mutableStateOf(false) }
+    var reminderHourInput by remember { mutableStateOf("20") }
+    var reminderMinuteInput by remember { mutableStateOf("00") }
     var domainInput by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
@@ -209,7 +218,8 @@ fun ProfileScreen(
             SettingRow(
                 icon = Icons.Outlined.Palette,
                 title = "Appearance",
-                trailing = "Midnight",
+                trailing = VellumAppearance.fromKey(state.preferences.theme).label,
+                onClick = { showAppearanceDialog = true },
             )
             SettingRow(
                 icon = Icons.Outlined.Schedule,
@@ -233,14 +243,25 @@ fun ProfileScreen(
                     tint = VellumColors.Gold,
                     modifier = Modifier.size(20.dp),
                 )
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable {
+                            reminderHourInput = "%02d".format(state.preferences.reminderHour)
+                            reminderMinuteInput = "%02d".format(state.preferences.reminderMinute)
+                            showReminderDialog = true
+                        },
+                ) {
                     Text(
                         text = "Reading reminders",
                         style = MaterialTheme.typography.bodyMedium,
                         color = VellumColors.Ivory,
                     )
                     Text(
-                        text = "A gentle daily nudge at 20:00",
+                        text = "A gentle daily nudge at %02d:%02d — tap to change".format(
+                            state.preferences.reminderHour,
+                            state.preferences.reminderMinute,
+                        ),
                         style = MaterialTheme.typography.labelSmall,
                         color = VellumColors.Slate,
                     )
@@ -263,7 +284,7 @@ fun ProfileScreen(
                         }
                     },
                     colors = SwitchDefaults.colors(
-                        checkedThumbColor = VellumColors.Ink,
+                        checkedThumbColor = VellumColors.OnGold,
                         checkedTrackColor = VellumColors.Gold,
                     ),
                 )
@@ -546,6 +567,127 @@ fun ProfileScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showGoalDialog = false }) {
+                    Text("Cancel", color = VellumColors.Slate)
+                }
+            },
+        )
+    }
+
+    if (showAppearanceDialog) {
+        val current = VellumAppearance.fromKey(state.preferences.theme)
+        AlertDialog(
+            onDismissRequest = { showAppearanceDialog = false },
+            containerColor = VellumColors.SurfaceElevated,
+            title = {
+                Text("Appearance", style = MaterialTheme.typography.titleLarge, color = VellumColors.Ivory)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    VellumAppearance.entries.forEach { option ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    viewModel.setAppearance(option.key)
+                                    showAppearanceDialog = false
+                                }
+                                .padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            RadioButton(
+                                selected = current == option,
+                                onClick = {
+                                    viewModel.setAppearance(option.key)
+                                    showAppearanceDialog = false
+                                },
+                                colors = RadioButtonDefaults.colors(
+                                    selectedColor = VellumColors.Gold,
+                                    unselectedColor = VellumColors.Slate,
+                                ),
+                            )
+                            Text(
+                                text = option.label,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = VellumColors.Ivory,
+                            )
+                            if (option == VellumAppearance.System) {
+                                Text(
+                                    text = "follows device",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = VellumColors.Slate,
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showAppearanceDialog = false }) {
+                    Text("Close", color = VellumColors.Gold)
+                }
+            },
+        )
+    }
+
+    if (showReminderDialog) {
+        AlertDialog(
+            onDismissRequest = { showReminderDialog = false },
+            containerColor = VellumColors.SurfaceElevated,
+            title = {
+                Text("Reading reminder time", style = MaterialTheme.typography.titleLarge, color = VellumColors.Ivory)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Choose any time of day for your daily nudge (24-hour clock).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VellumColors.IvoryMuted,
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        OutlinedTextField(
+                            value = reminderHourInput,
+                            onValueChange = { value -> reminderHourInput = value.filter { it.isDigit() }.take(2) },
+                            label = { Text("Hour (0-23)") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            colors = profileFieldColors(),
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(":", style = MaterialTheme.typography.titleLarge, color = VellumColors.Ivory)
+                        OutlinedTextField(
+                            value = reminderMinuteInput,
+                            onValueChange = { value -> reminderMinuteInput = value.filter { it.isDigit() }.take(2) },
+                            label = { Text("Minute") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            colors = profileFieldColors(),
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val hour = reminderHourInput.toIntOrNull()?.coerceIn(0, 23)
+                        val minute = reminderMinuteInput.toIntOrNull()?.coerceIn(0, 59)
+                        if (hour != null && minute != null) {
+                            viewModel.setReminderTime(hour, minute)
+                            showReminderDialog = false
+                        } else {
+                            viewModel.showMessage("Enter an hour 0-23 and a minute 0-59.")
+                        }
+                    },
+                ) {
+                    Text("Save", color = VellumColors.Gold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showReminderDialog = false }) {
                     Text("Cancel", color = VellumColors.Slate)
                 }
             },

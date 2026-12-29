@@ -35,6 +35,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -86,6 +87,9 @@ fun BookDetailScreen(
         },
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) {
+        viewModel.openReader.collect { book -> onOpenReader(book) }
+    }
     var showCreateCollection by remember { mutableStateOf(false) }
     var collectionName by remember { mutableStateOf("") }
 
@@ -267,7 +271,7 @@ fun BookDetailScreen(
                 val readUrl = state.details?.book?.readUrl ?: book.readUrl
                 val canReadLocally = state.localFile != null
                 GoldButton(
-                    text = if (canReadLocally) "Read" else "Read on ${sourceLabel(book.source)}",
+                    text = if (canReadLocally) "Read" else "Read externally",
                     onClick = {
                         if (canReadLocally) {
                             onOpenReader(bookId)
@@ -282,9 +286,9 @@ fun BookDetailScreen(
                     Spacer(Modifier.height(6.dp))
                     Text(
                         text = if (!readUrl.isNullOrBlank()) {
-                            "Not downloaded — opens the provider's reader. Save and like still work there."
+                            "Read externally opens the book inside Vellum's built-in provider reader — no browser hand-off. Save, like and page bookmarks work there. Download & read in-app keeps a copy for the offline native reader."
                         } else {
-                            "Not downloaded and this provider has no web reader. Download it to read in Vellum."
+                            "This provider has no in-app reader link. Download & read in-app to read it in Vellum's native reader."
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = VellumColors.Slate,
@@ -296,7 +300,7 @@ fun BookDetailScreen(
                         text = when {
                             state.downloading -> "Downloading…"
                             canReadLocally -> "Downloaded"
-                            else -> "Download"
+                            else -> "Download & read in-app"
                         },
                         onClick = viewModel::download,
                         enabled = !state.downloading && !canReadLocally,

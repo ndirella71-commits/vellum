@@ -51,6 +51,21 @@ class ZlibDownloadManager(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     suspend fun download(book: Book, onProgress: (Float) -> Unit = {}): DownloadResult =
+        downloadInternal(book, onProgress, quickRead = false)
+
+    /**
+     * "Read externally" path for a non-downloaded Z-Library book: fetch the EAPI /file link into
+     * an app cache file and register it only for reading (not in the Vellum library or folder).
+     * The download quota is still consumed because Z-Library counts every /file fetch.
+     */
+    suspend fun readToCache(book: Book, onProgress: (Float) -> Unit = {}): DownloadResult =
+        downloadInternal(book, onProgress, quickRead = true)
+
+    private suspend fun downloadInternal(
+        book: Book,
+        onProgress: (Float) -> Unit,
+        quickRead: Boolean,
+    ): DownloadResult =
         withContext(ioDispatcher) {
             val (id, hash) = splitSourceId(book.sourceId)
                 ?: return@withContext DownloadResult.Failure(
@@ -60,6 +75,7 @@ class ZlibDownloadManager(
             val extension = book.formats.firstOrNull()?.lowercase()?.takeIf { it in SUPPORTED_EXTENSIONS } ?: "epub"
             val format = ReaderFormat.fromFileName("book.$extension")
             val booksDir = File(context.filesDir, "books").apply { mkdirs() }
+            val cacheDir = File(context.cacheDir, "quickread").apply { mkdirs() }
 
             var savedFile: File? = null
             var savedBytes = 0L
@@ -87,8 +103,12 @@ class ZlibDownloadManager(
                     )
                 }
 
-                val file = vault?.uniqueDownloadTarget(book.title, extension)
-                    ?: File(booksDir, "${UUID.randomUUID()}.$extension")
+                val file = if (quickRead) {
+                    File(cacheDir, "${UUID.randomUUID()}.$extension")
+                } else {
+                    vault?.uniqueDownloadTarget(book.title, extension)
+                        ?: File(booksDir, "${UUID.randomUUID()}.$extension")
+                }
                 val digest = MessageDigest.getInstance("SHA-256")
                 var copied = 0L
                 var expired = false
@@ -167,16 +187,20 @@ class ZlibDownloadManager(
                 formats = listOf(extension),
                 size = formatSize(savedBytes),
                 sha256 = book.sha256 ?: savedSha256,
-                availability = book.availability.copy(locallyImported = true, download = true),
+                availability = if (quickRead) {
+                    book.availability.copy(download = true)
+                } else {
+                    book.availability.copy(locallyImported = true, download = true)
+                },
             )
             bookDao.upsert(updated.toEntity(now))
             authorDao.upsertAll(updated.toAuthorEntities())
             authorDao.upsertCrossRefs(updated.toAuthorRefs())
             importedFileDao.upsert(
                 ImportedFileEntity(
-                    id = UUID.randomUUID().toString(),
+                    id = if (quickRead) "quickread:${book.id}" else UUID.randomUUID().toString(),
                     bookId = book.id,
-                    sourceUri = "zlib",
+                    sourceUri = if (quickRead) "zlib:quickread" else "zlib",
                     localPath = target.absolutePath,
                     originalName = "${book.title}.$extension",
                     mimeType = format.mimeTypes.firstOrNull(),

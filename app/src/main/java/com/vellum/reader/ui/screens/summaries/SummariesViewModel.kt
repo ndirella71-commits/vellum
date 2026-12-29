@@ -56,7 +56,8 @@ class SummariesViewModel(
         buildList {
             addAll(seeded)
             val seenTitles = seeded.map { it.title.trim().lowercase() }.toMutableSet()
-            books.asSequence()
+            // Stable order by id so newly cached books never reshuffle the feed under the reader.
+            books.sortedBy { it.id }.asSequence()
                 .filter { book ->
                     val description = HtmlText.clean(book.description)
                     description != null && description.length > 80

@@ -115,6 +115,10 @@ class DiscoverViewModel(
         }
     }
 
+    fun clearSearchHistory() {
+        viewModelScope.launch { searchRepository.clearSearchHistory() }
+    }
+
     fun clearSearch() {
         _state.update {
             it.copy(

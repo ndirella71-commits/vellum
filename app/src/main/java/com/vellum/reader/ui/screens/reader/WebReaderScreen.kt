@@ -10,21 +10,34 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Bookmarks
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -41,15 +54,20 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vellum.reader.data.provider.zlib.ZlibConstants
 import com.vellum.reader.di.AppContainer
+import com.vellum.reader.domain.model.Bookmark
 import com.vellum.reader.ui.theme.VellumColors
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
- * Provider reader for non-Z-Library catalogue previews and public-domain full texts that are not
- * downloaded to the native reader. Keeps the user inside Vellum with a top bar, back handling,
- * loading bar, and working Save/Like actions tied to the same book record.
+ * "Read externally": the in-app provider reader for non-downloaded catalogue books. It is minted
+ * inside Vellum (no browser hand-off) and keeps Save, Like and page bookmarks tied to the same
+ * book record. Downloaded books always use the native reader instead.
  */
 @SuppressLint("SetJavaScriptEnabled")
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WebReaderScreen(
     container: AppContainer,
@@ -60,12 +78,35 @@ fun WebReaderScreen(
 ) {
     var webView by remember { mutableStateOf<WebView?>(null) }
     var loading by remember { mutableStateOf(true) }
+    var showBookmarks by remember { mutableStateOf(false) }
+    var pendingScroll by remember { mutableStateOf<Int?>(null) }
     val scope = rememberCoroutineScope()
     val libraryRepository = container.libraryRepository
     val savedIds by libraryRepository.observeSavedIds().collectAsStateWithLifecycle(initialValue = emptySet())
     val likedIds by libraryRepository.observeLikedIds().collectAsStateWithLifecycle(initialValue = emptySet())
+    val bookmarks by (if (bookId != null) {
+        libraryRepository.observeBookmarks(bookId)
+    } else {
+        flowOf(emptyList<Bookmark>())
+    }).collectAsStateWithLifecycle(initialValue = emptyList())
     val saved = bookId != null && bookId in savedIds
     val liked = bookId != null && bookId in likedIds
+
+    fun bookmarkCurrentPosition() {
+        val view = webView ?: return
+        val id = bookId ?: return
+        val scrollY = view.scrollY.coerceAtLeast(0)
+        val maxScroll = (view.contentHeight - view.height).coerceAtLeast(1)
+        val percent = ((scrollY.toFloat() / maxScroll) * 100f).roundToInt().coerceIn(0, 100)
+        val existing = bookmarks.firstOrNull { abs(it.pageIndex - scrollY) < 80 }
+        scope.launch {
+            if (existing != null) {
+                libraryRepository.removeBookmark(existing.id)
+            } else {
+                libraryRepository.addBookmark(id, scrollY, "Position $percent%")
+            }
+        }
+    }
 
     BackHandler {
         val current = webView
@@ -84,7 +125,7 @@ fun WebReaderScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(horizontal = 4.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack) {
@@ -103,12 +144,26 @@ fun WebReaderScreen(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = "Provider reader",
+                    text = "In-app provider reader",
                     style = MaterialTheme.typography.labelSmall,
                     color = VellumColors.Slate,
                 )
             }
             if (bookId != null) {
+                IconButton(onClick = ::bookmarkCurrentPosition) {
+                    Icon(
+                        imageVector = Icons.Outlined.BookmarkAdd,
+                        contentDescription = "Bookmark this position",
+                        tint = VellumColors.IvoryMuted,
+                    )
+                }
+                IconButton(onClick = { showBookmarks = true }) {
+                    Icon(
+                        imageVector = Icons.Outlined.Bookmarks,
+                        contentDescription = "Bookmarks",
+                        tint = if (bookmarks.isNotEmpty()) VellumColors.Gold else VellumColors.IvoryMuted,
+                    )
+                }
                 IconButton(
                     onClick = { scope.launch { libraryRepository.setSaved(bookId, !saved) } },
                 ) {
@@ -185,6 +240,10 @@ fun WebReaderScreen(
 
                         override fun onPageFinished(view: WebView?, url: String?) {
                             loading = false
+                            pendingScroll?.let { y ->
+                                view?.scrollTo(0, y)
+                                pendingScroll = null
+                            }
                         }
                     }
                     loadUrl(url)
@@ -192,5 +251,69 @@ fun WebReaderScreen(
                 }
             },
         )
+    }
+
+    if (showBookmarks) {
+        ModalBottomSheet(
+            onDismissRequest = { showBookmarks = false },
+            containerColor = VellumColors.Surface,
+            contentColor = VellumColors.Ivory,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 24.dp),
+            ) {
+                Text("Bookmarks", style = MaterialTheme.typography.titleLarge, color = VellumColors.Ivory)
+                Spacer(Modifier.height(8.dp))
+                if (bookmarks.isEmpty()) {
+                    Text(
+                        text = "No bookmarks yet. Tap the bookmark icon in the top bar to save your position.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VellumColors.Slate,
+                        modifier = Modifier.padding(vertical = 12.dp),
+                    )
+                } else {
+                    LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
+                        items(bookmarks, key = { it.id }) { bookmark ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        showBookmarks = false
+                                        val current = webView
+                                        if (current != null) current.scrollTo(0, bookmark.pageIndex) else pendingScroll = bookmark.pageIndex
+                                    }
+                                    .padding(vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Bookmark,
+                                    contentDescription = null,
+                                    tint = VellumColors.Gold,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    text = bookmark.label.ifBlank { "Position" },
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = VellumColors.Ivory,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                IconButton(onClick = { scope.launch { libraryRepository.removeBookmark(bookmark.id) } }) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Delete,
+                                        contentDescription = "Delete bookmark",
+                                        tint = VellumColors.Slate,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

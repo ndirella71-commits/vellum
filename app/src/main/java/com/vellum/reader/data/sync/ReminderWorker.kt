@@ -54,13 +54,14 @@ class ReminderWorker(
             }
         }
 
-        fun schedule(context: Context) {
+        fun schedule(context: Context, hour: Int = 20, minute: Int = 0) {
             ensureChannel(context)
             val now = Calendar.getInstance()
             val target = Calendar.getInstance().apply {
-                set(Calendar.HOUR_OF_DAY, 20)
-                set(Calendar.MINUTE, 0)
+                set(Calendar.HOUR_OF_DAY, hour.coerceIn(0, 23))
+                set(Calendar.MINUTE, minute.coerceIn(0, 59))
                 set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
                 if (before(now)) add(Calendar.DAY_OF_YEAR, 1)
             }
             val delay = target.timeInMillis - now.timeInMillis

@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.PagerSnapDistance
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -231,6 +233,12 @@ fun SummariesScreen(
                     .weight(1f)
                     .fillMaxWidth(),
                 pageSpacing = 12.dp,
+                key = { page -> state.summaries.getOrNull(page)?.id ?: page },
+                // One book per fling: rapid swipes can no longer jump several pages or snap back.
+                flingBehavior = PagerDefaults.flingBehavior(
+                    state = bookPager,
+                    pagerSnapDistance = PagerSnapDistance.atMost(1),
+                ),
             ) { page ->
                 val summary = state.summaries[page]
                 BookSummaryCard(
@@ -455,11 +463,17 @@ private fun BookSummaryCard(
                             }
                         }
                     } else {
+                        // No nested vertical scroll here: dragging anywhere on the card now
+                        // switches to the next/previous book instead of fighting the inner text.
                         Text(
                             text = section.body,
                             style = MaterialTheme.typography.bodyMedium,
                             color = VellumColors.IvoryMuted,
-                            modifier = Modifier.verticalScroll(rememberScrollState()),
+                            maxLines = 12,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clickable(onClick = onOpen),
                         )
                     }
                 }

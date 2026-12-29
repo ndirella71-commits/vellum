@@ -1,39 +1,82 @@
 package com.vellum.reader.ui.theme
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-
-private val VellumDarkColors = darkColorScheme(
-    primary = VellumColors.Gold,
-    onPrimary = VellumColors.Ink,
-    primaryContainer = VellumColors.GoldDim,
-    onPrimaryContainer = VellumColors.Ivory,
-    secondary = VellumColors.GoldBright,
-    onSecondary = VellumColors.Ink,
-    secondaryContainer = VellumColors.Navy,
-    onSecondaryContainer = VellumColors.Ivory,
-    tertiary = VellumColors.IvoryMuted,
-    onTertiary = VellumColors.Ink,
-    background = VellumColors.Ink,
-    onBackground = VellumColors.Ivory,
-    surface = VellumColors.Surface,
-    onSurface = VellumColors.Ivory,
-    surfaceVariant = VellumColors.SurfaceElevated,
-    onSurfaceVariant = VellumColors.IvoryMuted,
-    outline = VellumColors.Outline,
-    outlineVariant = VellumColors.Outline,
-    error = VellumColors.Error,
-    onError = VellumColors.Ink,
-    scrim = VellumColors.Ink,
-)
+import androidx.compose.runtime.key
+import androidx.compose.ui.graphics.Color
 
 @Composable
-fun VellumTheme(content: @Composable () -> Unit) {
+fun VellumTheme(
+    appearance: VellumAppearance = VellumAppearance.Midnight,
+    content: @Composable () -> Unit,
+) {
+    val systemDark = isSystemInDarkTheme()
+    val useLight = appearance == VellumAppearance.Light ||
+        (appearance == VellumAppearance.System && !systemDark)
+    val palette = when {
+        useLight -> LightPalette
+        appearance == VellumAppearance.Midnight -> MidnightPalette
+        else -> DarkPalette
+    }
+    VellumColors.apply(palette)
+    val scheme = if (useLight) {
+        lightColorScheme(
+            primary = palette.gold,
+            onPrimary = VellumColors.OnGold,
+            primaryContainer = palette.goldDim,
+            onPrimaryContainer = palette.ivory,
+            secondary = palette.goldBright,
+            onSecondary = VellumColors.OnGold,
+            secondaryContainer = palette.navy,
+            onSecondaryContainer = palette.ivory,
+            tertiary = palette.ivoryMuted,
+            onTertiary = palette.ink,
+            background = palette.ink,
+            onBackground = palette.ivory,
+            surface = palette.surface,
+            onSurface = palette.ivory,
+            surfaceVariant = palette.surfaceElevated,
+            onSurfaceVariant = palette.ivoryMuted,
+            outline = palette.outline,
+            outlineVariant = palette.outline,
+            error = palette.error,
+            onError = Color.White,
+            scrim = Color(0xFF000000),
+        )
+    } else {
+        darkColorScheme(
+            primary = palette.gold,
+            onPrimary = VellumColors.OnGold,
+            primaryContainer = palette.goldDim,
+            onPrimaryContainer = palette.ivory,
+            secondary = palette.goldBright,
+            onSecondary = VellumColors.OnGold,
+            secondaryContainer = palette.navy,
+            onSecondaryContainer = palette.ivory,
+            tertiary = palette.ivoryMuted,
+            onTertiary = VellumColors.OnGold,
+            background = palette.ink,
+            onBackground = palette.ivory,
+            surface = palette.surface,
+            onSurface = palette.ivory,
+            surfaceVariant = palette.surfaceElevated,
+            onSurfaceVariant = palette.ivoryMuted,
+            outline = palette.outline,
+            outlineVariant = palette.outline,
+            error = palette.error,
+            onError = VellumColors.OnGold,
+            scrim = palette.ink,
+        )
+    }
     MaterialTheme(
-        colorScheme = VellumDarkColors,
+        colorScheme = scheme,
         typography = VellumTypography,
         shapes = VellumShapes,
-        content = content,
-    )
+    ) {
+        // Re-key on the resolved palette so every screen re-reads VellumColors on a theme change.
+        key(palette) { content() }
+    }
 }

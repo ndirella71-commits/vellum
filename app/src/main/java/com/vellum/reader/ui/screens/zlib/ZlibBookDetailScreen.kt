@@ -26,6 +26,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,11 +69,16 @@ fun ZlibBookDetailScreen(
                     zlibProvider = container.zlibProvider,
                     zlibSessionManager = container.zlibSessionManager,
                     coordinator = container.zlibDownloadCoordinator,
+                    zlibDownloadManager = container.zlibDownloadManager,
                 )
             }
         },
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+
+    LaunchedEffect(Unit) {
+        viewModel.openReader.collect { book -> onOpenReader(book) }
+    }
 
     Column(
         modifier = Modifier
@@ -277,7 +283,7 @@ fun ZlibBookDetailScreen(
                 }
 
                 Spacer(Modifier.height(16.dp))
-                if (state.downloading) {
+                if (state.downloading || state.readingExternally) {
                     LinearProgressIndicator(
                         progress = { state.downloadProgress.coerceIn(0f, 1f) },
                         modifier = Modifier.fillMaxWidth(),
@@ -286,7 +292,11 @@ fun ZlibBookDetailScreen(
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "Downloading… ${(state.downloadProgress * 100).roundToInt()}%",
+                        text = if (state.readingExternally) {
+                            "Preparing to read… ${(state.downloadProgress * 100).roundToInt()}%"
+                        } else {
+                            "Downloading… ${(state.downloadProgress * 100).roundToInt()}%"
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = VellumColors.Slate,
                     )
@@ -294,14 +304,15 @@ fun ZlibBookDetailScreen(
                 }
 
                 val quotaExhausted = state.quota?.isExhausted == true
+                val busy = state.downloading || state.readingExternally
                 GoldButton(
                     text = when {
                         state.downloading -> "Downloading ${(state.downloadProgress * 100).roundToInt()}%"
                         state.localFile != null -> "Downloaded"
-                        else -> "Download"
+                        else -> "Download & read in-app"
                     },
                     onClick = viewModel::download,
-                    enabled = !state.downloading && state.localFile == null && !quotaExhausted,
+                    enabled = !busy && state.localFile == null && !quotaExhausted,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (quotaExhausted) {
@@ -322,8 +333,10 @@ fun ZlibBookDetailScreen(
                         )
                     } else if (state.downloadRetryable) {
                         GhostButton(
-                            text = "Retry download",
-                            onClick = viewModel::download,
+                            text = if (state.lastFailedRead) "Retry reading" else "Retry download",
+                            onClick = {
+                                if (state.lastFailedRead) viewModel.readExternally() else viewModel.download()
+                            },
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
@@ -331,15 +344,17 @@ fun ZlibBookDetailScreen(
 
                 Spacer(Modifier.height(10.dp))
                 GoldButton(
-                    text = "Read",
-                    onClick = { onOpenReader(bookId) },
-                    enabled = state.localFile != null,
+                    text = if (state.localFile != null) "Read" else "Read externally",
+                    onClick = {
+                        if (state.localFile != null) onOpenReader(bookId) else viewModel.readExternally()
+                    },
+                    enabled = state.localFile != null || (!busy && !quotaExhausted),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (state.localFile == null) {
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "Download the book to read it in the native reader.",
+                        text = "Read externally opens this book inside Vellum's own reader without saving it to your library or the Vellum folder. It still uses one download from today's Z-Library quota.",
                         style = MaterialTheme.typography.labelSmall,
                         color = VellumColors.Slate,
                     )

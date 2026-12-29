@@ -53,6 +53,8 @@ data class UserPreferences(
     val dailyGoalMinutes: Int = 30,
     val dailyGoalBooks: Int = 24,
     val notificationsEnabled: Boolean = false,
+    val reminderHour: Int = 20,
+    val reminderMinute: Int = 0,
 )
 
 data class SearchHistoryEntry(

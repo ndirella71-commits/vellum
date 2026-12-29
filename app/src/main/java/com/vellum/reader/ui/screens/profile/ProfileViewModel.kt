@@ -118,7 +118,31 @@ class ProfileViewModel(
     fun setNotificationsEnabled(enabled: Boolean) {
         viewModelScope.launch {
             preferencesRepository.setNotificationsEnabled(enabled)
-            if (enabled) ReminderWorker.schedule(context) else ReminderWorker.cancel(context)
+            if (enabled) {
+                val prefs = uiState.value.preferences
+                ReminderWorker.schedule(context, prefs.reminderHour, prefs.reminderMinute)
+            } else {
+                ReminderWorker.cancel(context)
+            }
+        }
+    }
+
+    fun setAppearance(key: String) {
+        viewModelScope.launch {
+            preferencesRepository.setTheme(key)
+            message.value = "Appearance set to ${key.replaceFirstChar { it.uppercase() }}."
+        }
+    }
+
+    fun setReminderTime(hour: Int, minute: Int) {
+        val safeHour = hour.coerceIn(0, 23)
+        val safeMinute = minute.coerceIn(0, 59)
+        viewModelScope.launch {
+            preferencesRepository.setReminderTime(safeHour, safeMinute)
+            if (uiState.value.preferences.notificationsEnabled) {
+                ReminderWorker.schedule(context, safeHour, safeMinute)
+            }
+            message.value = "Reading reminder set to %02d:%02d.".format(safeHour, safeMinute)
         }
     }
 

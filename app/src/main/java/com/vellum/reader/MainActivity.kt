@@ -4,7 +4,11 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import com.vellum.reader.domain.model.UserPreferences
 import com.vellum.reader.ui.navigation.VellumApp
+import com.vellum.reader.ui.theme.VellumAppearance
 import com.vellum.reader.ui.theme.VellumTheme
 
 class MainActivity : ComponentActivity() {
@@ -13,7 +17,9 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val container = (application as VellumApplication).container
         setContent {
-            VellumTheme {
+            val preferences by container.preferencesRepository.observe()
+                .collectAsState(initial = UserPreferences())
+            VellumTheme(appearance = VellumAppearance.fromKey(preferences.theme)) {
                 VellumApp(container)
             }
         }

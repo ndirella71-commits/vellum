@@ -14,6 +14,7 @@ interface PreferencesRepository {
     suspend fun setDailyGoalMinutes(minutes: Int)
     suspend fun setDailyGoalBooks(books: Int)
     suspend fun setNotificationsEnabled(enabled: Boolean)
+    suspend fun setReminderTime(hour: Int, minute: Int)
     suspend fun setSummaryLiked(id: String, liked: Boolean)
 }
 
@@ -30,6 +31,8 @@ class DefaultPreferencesRepository(
                 dailyGoalMinutes = map[KEY_DAILY_GOAL_MINUTES]?.toIntOrNull() ?: 30,
                 dailyGoalBooks = map[KEY_DAILY_GOAL_BOOKS]?.toIntOrNull() ?: 24,
                 notificationsEnabled = map[KEY_NOTIFICATIONS]?.toBooleanStrictOrNull() ?: false,
+                reminderHour = (map[KEY_REMINDER_HOUR]?.toIntOrNull() ?: 20).coerceIn(0, 23),
+                reminderMinute = (map[KEY_REMINDER_MINUTE]?.toIntOrNull() ?: 0).coerceIn(0, 59),
             )
         }
 
@@ -42,6 +45,11 @@ class DefaultPreferencesRepository(
     override suspend fun setDailyGoalBooks(books: Int) = put(KEY_DAILY_GOAL_BOOKS, books.toString())
 
     override suspend fun setNotificationsEnabled(enabled: Boolean) = put(KEY_NOTIFICATIONS, enabled.toString())
+
+    override suspend fun setReminderTime(hour: Int, minute: Int) {
+        put(KEY_REMINDER_HOUR, hour.coerceIn(0, 23).toString())
+        put(KEY_REMINDER_MINUTE, minute.coerceIn(0, 59).toString())
+    }
 
     override fun observeLikedSummaryIds(): Flow<Set<String>> =
         preferenceDao.observeAll().map { rows ->
@@ -63,6 +71,8 @@ class DefaultPreferencesRepository(
         const val KEY_DAILY_GOAL_MINUTES = "daily_goal_minutes"
         const val KEY_DAILY_GOAL_BOOKS = "daily_goal_books"
         const val KEY_NOTIFICATIONS = "notifications_enabled"
+        const val KEY_REMINDER_HOUR = "reminder_hour"
+        const val KEY_REMINDER_MINUTE = "reminder_minute"
         const val KEY_SUMMARY_LIKE_PREFIX = "summary_like_"
     }
 }

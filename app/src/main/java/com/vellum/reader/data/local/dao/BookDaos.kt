@@ -122,7 +122,7 @@ interface ImportedFileDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(file: ImportedFileEntity)
 
-    @Query("SELECT * FROM imported_files WHERE bookId = :bookId LIMIT 1")
+    @Query("SELECT * FROM imported_files WHERE bookId = :bookId ORDER BY importedAt DESC LIMIT 1")
     suspend fun getForBook(bookId: String): ImportedFileEntity?
 
     @Query("SELECT * FROM imported_files ORDER BY importedAt DESC")
