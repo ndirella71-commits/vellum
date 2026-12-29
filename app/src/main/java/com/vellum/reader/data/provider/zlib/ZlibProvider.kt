@@ -47,10 +47,11 @@ class ZlibProvider(
         yearTo: Int?,
         order: String?,
     ): List<Book> {
+        val webClient = web
         val session = loadSession()
-        if (session == null && web != null) {
+        if (session == null && webClient != null) {
             val scraped = runCatching {
-                web.search(ZlibConstants.WEB_DOMAIN_CANDIDATES, query, page, limit)
+                webClient.search(ZlibConstants.WEB_DOMAIN_CANDIDATES, query, page, limit)
             }.getOrNull()
             if (scraped != null) return scraped
         }
@@ -59,9 +60,9 @@ class ZlibProvider(
                 eapiSearch(active, domain, query, page, limit, languages, extensions, yearFrom, yearTo, order)
             }
         } catch (e: Exception) {
-            if (web != null && (e is ZlibAuthException || e is ZlibProtocolException || e is ZlibNetworkException)) {
+            if (webClient != null && (e is ZlibAuthException || e is ZlibProtocolException || e is ZlibNetworkException)) {
                 runCatching {
-                    web.search(ZlibConstants.WEB_DOMAIN_CANDIDATES, query, page, limit)
+                    webClient.search(ZlibConstants.WEB_DOMAIN_CANDIDATES, query, page, limit)
                 }.getOrNull() ?: emptyList()
             } else {
                 throw e
@@ -118,9 +119,10 @@ class ZlibProvider(
     }
 
     override suspend fun details(id: String, hash: String?): BookDetails {
+        val webClient = web
         val session = loadSession()
-        if (session == null && web != null) {
-            web.details(ZlibConstants.WEB_DOMAIN_CANDIDATES, id, hash.orEmpty())?.let { return it }
+        if (session == null && webClient != null) {
+            webClient.details(ZlibConstants.WEB_DOMAIN_CANDIDATES, id, hash.orEmpty())?.let { return it }
         }
         return try {
             withDomain { active, domain ->
@@ -142,11 +144,10 @@ class ZlibProvider(
                 )
             }
         } catch (e: Exception) {
-            if (web != null && (e is ZlibAuthException || e is ZlibProtocolException || e is ZlibNetworkException)) {
-                web.details(ZlibConstants.WEB_DOMAIN_CANDIDATES, id, hash.orEmpty()) ?: throw e
-            } else {
-                throw e
+            if (webClient != null && (e is ZlibAuthException || e is ZlibProtocolException || e is ZlibNetworkException)) {
+                return webClient.details(ZlibConstants.WEB_DOMAIN_CANDIDATES, id, hash.orEmpty()) ?: throw e
             }
+            throw e
         }
     }
 
