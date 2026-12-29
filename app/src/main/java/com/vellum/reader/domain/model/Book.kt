@@ -16,6 +16,7 @@ data class Book(
     val coverUrl: String? = null,
     val description: String? = null,
     val sourceUrl: String? = null,
+    val readUrl: String? = null,
     val availability: BookAvailability = BookAvailability(),
     val license: String = "unknown",
 ) {

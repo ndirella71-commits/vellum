@@ -44,25 +44,28 @@ class OpenLibraryProvider(
     }
 
     override suspend fun details(id: String, hash: String?): BookDetails {
-        val workKey = if (id.startsWith("/works/")) id else "/works/$id"
+        val workId = id.removePrefix("/works/")
+        val workKey = "/works/$workId"
         val body = http.getText("https://openlibrary.org$workKey.json")
             ?: throw IllegalStateException("Open Library did not respond.")
         val root = runCatching { JSONObject(body) }.getOrNull()
             ?: throw IllegalStateException("Malformed Open Library response.")
         val title = root.optString("title").ifBlank { "Untitled" }
-        val description = when (val raw = root.opt("description")) {
-            is String -> raw
-            is JSONObject -> raw.optString("value")
-            else -> null
-        }?.takeIf { it.isNotBlank() }
+        val description = com.vellum.reader.core.util.HtmlText.clean(
+            when (val raw = root.opt("description")) {
+                is String -> raw
+                is JSONObject -> raw.optString("value")
+                else -> null
+            },
+        )
         val subjects = root.stringList("subjects")
         val coverId = root.optJSONArray("covers")?.let { covers ->
             if (covers.length() > 0) covers.optInt(0, 0) else 0
         } ?: 0
         val book = Book(
-            id = Book.stableId(SOURCE_ID, workKey),
+            id = Book.stableId(SOURCE_ID, workId),
             source = SOURCE_ID,
-            sourceId = workKey,
+            sourceId = workId,
             title = title,
             authors = root.stringList("authors").ifEmpty {
                 root.optJSONArray("author_name")?.let { array ->
@@ -89,22 +92,24 @@ class OpenLibraryProvider(
 
     private fun mapBook(doc: JSONObject): Book {
         val key = doc.optString("key")
+        val workId = key.removePrefix("/works/")
         val coverId = doc.optInt("cover_i", 0)
         val ebookAccess = doc.optString("ebook_access")
         val publicScan = doc.optBoolean("public_scan_b", false)
         val hasFulltext = doc.optBoolean("has_fulltext", false)
         val ia = doc.stringList("ia").firstOrNull()
         return Book(
-            id = Book.stableId(SOURCE_ID, key),
+            id = Book.stableId(SOURCE_ID, workId),
             source = SOURCE_ID,
-            sourceId = key,
+            sourceId = workId,
             title = doc.optString("title").ifBlank { "Untitled" },
             authors = doc.stringList("author_name"),
             year = doc.optInt("first_publish_year", 0).takeIf { it > 0 },
             language = doc.stringList("language").firstOrNull(),
             formats = listOf("epub"),
             coverUrl = if (coverId > 0) "https://covers.openlibrary.org/b/id/$coverId-M.jpg" else null,
-            sourceUrl = "https://openlibrary.org$key",
+            sourceUrl = "https://openlibrary.org/works/$workId",
+            readUrl = ia?.let { "https://archive.org/embed/$it" },
             availability = BookAvailability(
                 metadata = true,
                 preview = hasFulltext || ebookAccess == "public" || ebookAccess == "borrowable",
@@ -112,9 +117,7 @@ class OpenLibraryProvider(
                 download = ebookAccess == "public" || publicScan,
             ),
             license = "open_library",
-        ).let { book ->
-            if (ia != null) book.copy(description = "Internet Archive scan: $ia") else book
-        }
+        )
     }
 
     companion object {

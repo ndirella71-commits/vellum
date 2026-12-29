@@ -308,3 +308,20 @@ Workflow: `.github/workflows/android.yml`
 - `ZlibSessionTest` — JSON round-trip, null expiry, corrupt input, redacted `toString`, domain normalisation.
 - `ReaderEnginesTest` — TXT chapter/paragraph splitting, EPUB metadata + spine parsing, CBZ image ordering.
 - `SummarySeedTest` — ten unique summaries with complete content.
+- `SummaryLinksTest` — every summary has an in-app full-book link; sections split correctly.
+- `HtmlTextTest` — HTML tags/entities stripped from catalogue descriptions.
+
+---
+
+## 15. Changelog
+
+### 0.4.0 — fixes after device testing
+- **Library is user-owned only.** `observeLibraryBooks()` returns books that are imported/downloaded, saved, liked, in progress, or in a collection. Catalogue search cache no longer floods Home/Library/Profile counts.
+- **No browser hand-off.** Removed "Open source". External books now open in the in-app `WebReaderScreen` ("Read in Vellum") using the provider's read URL (Internet Archive embed, Google Books preview, Open Library scan). Books without a preview say so.
+- **HTML-free descriptions.** `HtmlText.clean()` strips markup and decodes entities in every provider and again at render time (fixes Internet Archive descriptions).
+- **Trending crash fixed.** Open Library source ids no longer contain `/works/` slashes; navigation arguments are URL-encoded.
+- **Read Full Book opens the book.** Summaries link to Project Gutenberg HTML full texts in the in-app reader; "Explore author" opens a dedicated in-app results screen instead of jumping to Discover.
+- **Summaries redesigned.** Vertical pager for books; horizontal pager inside each card for that book's sections (Summary / Deep dive / Key quote). The card fits the screen from cover to author row and "Read Full Book".
+- **Z-Library login.** WebView now resizes for the keyboard (`imePadding`), handles new windows/popups, enables wide viewport + mixed content, polls cookies for modal/XHR logins, and clicks Cloudflare's "Ignore & Proceed" button when the flagged-domain interstitial appears.
+- **Z-Library reader** handles popups/new windows and disables WebView safe browsing for the approved provider.
+- **Schema v3:** `books.readUrl` with `MIGRATION_2_3`.

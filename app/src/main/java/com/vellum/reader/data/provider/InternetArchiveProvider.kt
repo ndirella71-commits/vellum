@@ -63,14 +63,15 @@ class InternetArchiveProvider(
             language = metadata.stringOrFirstArray("language"),
             formats = listOf("pdf", "epub"),
             coverUrl = "https://archive.org/services/img/$id",
-            description = metadata.stringOrFirstArray("description"),
+            description = com.vellum.reader.core.util.HtmlText.clean(metadata.stringOrFirstArray("description")),
             sourceUrl = "https://archive.org/details/$id",
+            readUrl = "https://archive.org/embed/$id",
             availability = BookAvailability(metadata = true, preview = true, borrow = true),
             license = "internet_archive",
         )
         return BookDetails(
             book = book,
-            description = metadata.stringOrFirstArray("description"),
+            description = com.vellum.reader.core.util.HtmlText.clean(metadata.stringOrFirstArray("description")),
             publisher = metadata.stringOrFirstArray("publisher"),
             isbn = metadata.stringOrFirstArray("isbn"),
             subjects = metadata.stringList("subject"),
@@ -90,6 +91,7 @@ class InternetArchiveProvider(
             formats = listOf("pdf", "epub"),
             coverUrl = "https://archive.org/services/img/$identifier",
             sourceUrl = "https://archive.org/details/$identifier",
+            readUrl = "https://archive.org/embed/$identifier",
             availability = BookAvailability(metadata = true, preview = true, borrow = true),
             license = "internet_archive",
         )

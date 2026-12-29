@@ -1,7 +1,13 @@
 package com.vellum.reader.ui.screens.zlib
 
 import android.annotation.SuppressLint
+import android.graphics.Bitmap
+import android.os.Build
+import android.os.Message
 import android.webkit.CookieManager
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.background
@@ -11,6 +17,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
@@ -25,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,6 +51,8 @@ import com.vellum.reader.data.provider.zlib.ZlibSession
 import com.vellum.reader.ui.components.GhostButton
 import com.vellum.reader.ui.components.GoldButton
 import com.vellum.reader.ui.theme.VellumColors
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 private enum class LoginPhase { Loading, AwaitingLogin, Finalizing, NeedsPersonalDomain, Error, Done }
@@ -67,6 +77,7 @@ fun ZlibWebLoginScreen(
     var capturedCookies by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var personalDomainInput by remember { mutableStateOf(initialPersonalDomain.orEmpty()) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var currentUrl by remember { mutableStateOf(ZlibConstants.LOGIN_ENTRY_URL) }
     var webView by remember { mutableStateOf<WebView?>(null) }
     val scope = rememberCoroutineScope()
 
@@ -90,6 +101,25 @@ fun ZlibWebLoginScreen(
         }
     }
 
+    // Cookie polling covers logins that complete via XHR/modal without a page navigation.
+    LaunchedEffect(phase) {
+        if (phase == LoginPhase.AwaitingLogin) {
+            while (isActive) {
+                val manager = CookieManager.getInstance()
+                val header = manager.getCookie(currentUrl)
+                    ?: manager.getCookie(ZlibConstants.LOGIN_ENTRY_URL)
+                val cookies = ZlibCookieParser.parse(header)
+                if (!finalizeStarted && ZlibCookieParser.hasLoginCookies(cookies)) {
+                    finalizeStarted = true
+                    capturedCookies = cookies
+                    runFinalize(cookies, initialPersonalDomain)
+                    break
+                }
+                delay(1500)
+            }
+        }
+    }
+
     DisposableEffect(Unit) {
         onDispose { webView?.destroy() }
     }
@@ -97,7 +127,8 @@ fun ZlibWebLoginScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(VellumColors.Ink),
+            .background(VellumColors.Ink)
+            .imePadding(),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             Row(
@@ -113,7 +144,7 @@ fun ZlibWebLoginScreen(
                         color = VellumColors.Ivory,
                     )
                     Text(
-                        text = "Use the site's own login form. Your session stays encrypted on this device.",
+                        text = "Use the site's own login form. If Cloudflare warns about the domain, Vellum clicks Ignore & Proceed for you.",
                         style = MaterialTheme.typography.bodySmall,
                         color = VellumColors.Slate,
                     )
@@ -138,13 +169,55 @@ fun ZlibWebLoginScreen(
                         WebView(context).apply {
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
+                            settings.databaseEnabled = true
+                            settings.useWideViewPort = true
+                            settings.loadWithOverviewMode = true
+                            settings.javaScriptCanOpenWindowsAutomatically = true
+                            settings.setSupportMultipleWindows(true)
+                            settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                settings.safeBrowsingEnabled = false
+                            }
                             settings.userAgentString = ZlibConstants.USER_AGENT_MOBILE
                             CookieManager.getInstance().setAcceptCookie(true)
                             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                            webChromeClient = object : WebChromeClient() {
+                                override fun onCreateWindow(
+                                    view: WebView?,
+                                    isDialog: Boolean,
+                                    isUserGesture: Boolean,
+                                    resultMsg: Message?,
+                                ): Boolean {
+                                    val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+                                    val popup = WebView(view?.context)
+                                    popup.settings.javaScriptEnabled = true
+                                    popup.settings.domStorageEnabled = true
+                                    popup.webViewClient = object : WebViewClient() {
+                                        override fun shouldOverrideUrlLoading(
+                                            v: WebView?,
+                                            request: WebResourceRequest?,
+                                        ): Boolean {
+                                            val target = request?.url?.toString() ?: return false
+                                            view?.loadUrl(target)
+                                            popup.destroy()
+                                            return true
+                                        }
+                                    }
+                                    transport.webView = popup
+                                    resultMsg.sendToTarget()
+                                    return true
+                                }
+                            }
                             webViewClient = object : WebViewClient() {
+                                override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                                    if (url != null) currentUrl = url
+                                }
+
                                 override fun onPageFinished(view: WebView?, url: String?) {
                                     super.onPageFinished(view, url)
+                                    if (url != null) currentUrl = url
                                     if (phase == LoginPhase.Loading) phase = LoginPhase.AwaitingLogin
+                                    view?.let { handleCloudflareInterstitial(it) }
                                     if (finalizeStarted) return
                                     val header = CookieManager.getInstance()
                                         .getCookie(url ?: ZlibConstants.LOGIN_ENTRY_URL)
@@ -272,4 +345,18 @@ fun ZlibWebLoginScreen(
             },
         )
     }
+}
+
+/**
+ * The domain is flagged by Cloudflare, which shows a "Suspected Phishing" interstitial with an
+ * "Ignore & Proceed" button. This clicks that button once it is enabled; it touches nothing else.
+ */
+private fun handleCloudflareInterstitial(view: WebView) {
+    view.evaluateJavascript(
+        "(function(){var tries=0;var id=setInterval(function(){" +
+            "var b=document.getElementById('bypass-button');" +
+            "if(b&&!b.disabled){b.click();clearInterval(id);}" +
+            "if(++tries>40){clearInterval(id);}},500);})()",
+        null,
+    )
 }

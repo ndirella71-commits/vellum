@@ -64,7 +64,7 @@ import com.vellum.reader.data.local.entity.UserPreferenceEntity
         UserInterestEntity::class,
         PendingSyncEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -105,7 +105,14 @@ abstract class VellumDatabase : RoomDatabase() {
             }
         }
 
+        /** v3: in-app reading URL for external catalogue records. */
+        val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `books` ADD COLUMN `readUrl` TEXT")
+            }
+        }
+
         /** Append migrations here as the schema evolves. */
-        val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2)
+        val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
     }
 }

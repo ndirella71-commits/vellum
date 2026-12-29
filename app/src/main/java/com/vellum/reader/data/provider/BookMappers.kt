@@ -24,6 +24,7 @@ fun BookEntity.toDomain(authors: List<String> = emptyList()): Book = Book(
     coverUrl = coverUrl,
     description = description,
     sourceUrl = sourceUrl,
+    readUrl = readUrl,
     availability = BookAvailability(
         metadata = metadataAvailable,
         preview = previewAvailable,
@@ -48,6 +49,7 @@ fun Book.toEntity(now: Long): BookEntity = BookEntity(
     coverUrl = coverUrl,
     description = description,
     sourceUrl = sourceUrl,
+    readUrl = readUrl,
     metadataAvailable = availability.metadata,
     previewAvailable = availability.preview,
     borrowAvailable = availability.borrow,

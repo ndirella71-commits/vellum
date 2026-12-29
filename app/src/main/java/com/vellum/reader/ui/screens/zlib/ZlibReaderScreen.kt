@@ -172,9 +172,44 @@ fun ZlibReaderScreen(
                             WebView(context).apply {
                                 settings.javaScriptEnabled = true
                                 settings.domStorageEnabled = true
+                                settings.databaseEnabled = true
+                                settings.useWideViewPort = true
+                                settings.loadWithOverviewMode = true
+                                settings.javaScriptCanOpenWindowsAutomatically = true
+                                settings.setSupportMultipleWindows(true)
+                                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                                    settings.safeBrowsingEnabled = false
+                                }
                                 settings.userAgentString = ZlibConstants.USER_AGENT_MOBILE
                                 CookieManager.getInstance().setAcceptCookie(true)
                                 CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                                webChromeClient = object : android.webkit.WebChromeClient() {
+                                    override fun onCreateWindow(
+                                        view: WebView?,
+                                        isDialog: Boolean,
+                                        isUserGesture: Boolean,
+                                        resultMsg: android.os.Message?,
+                                    ): Boolean {
+                                        val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+                                        val popup = WebView(view?.context)
+                                        popup.settings.javaScriptEnabled = true
+                                        popup.settings.domStorageEnabled = true
+                                        popup.webViewClient = object : WebViewClient() {
+                                            override fun shouldOverrideUrlLoading(
+                                                v: WebView?,
+                                                request: android.webkit.WebResourceRequest?,
+                                            ): Boolean {
+                                                val target = request?.url?.toString() ?: return false
+                                                view?.loadUrl(target)
+                                                popup.destroy()
+                                                return true
+                                            }
+                                        }
+                                        transport.webView = popup
+                                        resultMsg.sendToTarget()
+                                        return true
+                                    }
+                                }
                                 webViewClient = WebViewClient()
                                 loadUrl(url)
                                 webView = this

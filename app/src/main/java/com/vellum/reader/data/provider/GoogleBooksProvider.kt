@@ -55,7 +55,7 @@ class GoogleBooksProvider(
         val book = mapBook(root.optString("id").ifBlank { id }, volume)
         return BookDetails(
             book = book,
-            description = volume.optString("description").takeIf { it.isNotBlank() },
+            description = com.vellum.reader.core.util.HtmlText.clean(volume.optString("description")),
             publisher = volume.optString("publisher").takeIf { it.isNotBlank() },
             isbn = volume.optJSONArray("industryIdentifiers")?.let { identifiers ->
                 buildList {
@@ -89,8 +89,9 @@ class GoogleBooksProvider(
             language = volume.optString("language").takeIf { it.isNotBlank() },
             formats = listOf("epub"),
             coverUrl = thumbnail,
-            description = volume.optString("description").takeIf { it.isNotBlank() },
+            description = com.vellum.reader.core.util.HtmlText.clean(volume.optString("description")),
             sourceUrl = infoLink ?: previewLink,
+            readUrl = previewLink,
             availability = BookAvailability(
                 metadata = true,
                 preview = previewLink != null,

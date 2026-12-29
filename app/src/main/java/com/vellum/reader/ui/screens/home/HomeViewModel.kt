@@ -35,7 +35,7 @@ class HomeViewModel(
 ) : ViewModel() {
 
     val uiState: StateFlow<HomeUiState> = combine(
-        libraryRepository.observeBooks(),
+        libraryRepository.observeLibraryBooks(),
         libraryRepository.observeAllProgress(),
         statsRepository.observeRecent(7),
         summaryRepository.observeLibrary(),

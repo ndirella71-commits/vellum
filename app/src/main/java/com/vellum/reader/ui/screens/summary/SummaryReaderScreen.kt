@@ -59,7 +59,7 @@ fun SummaryReaderScreen(
     container: AppContainer,
     summaryId: String,
     onBack: () -> Unit,
-    onSearchBook: (String) -> Unit,
+    onReadFullBook: (com.vellum.reader.domain.model.Summary) -> Unit,
 ) {
     val viewModel: SummaryReaderViewModel = viewModel(
         key = "summary-$summaryId",
@@ -275,7 +275,7 @@ fun SummaryReaderScreen(
                 Spacer(Modifier.height(14.dp))
                 GoldButton(
                     text = "Read Full Book",
-                    onClick = { onSearchBook(summary.title) },
+                    onClick = { onReadFullBook(summary) },
                     modifier = Modifier.fillMaxWidth(),
                 )
             }

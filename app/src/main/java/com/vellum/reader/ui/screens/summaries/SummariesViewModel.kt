@@ -21,6 +21,7 @@ enum class SummaryMode(val label: String) {
 
 data class SummariesUiState(
     val summaries: List<Summary> = emptyList(),
+    val categories: List<String> = emptyList(),
     val savedIds: Set<String> = emptySet(),
     val likedIds: Set<String> = emptySet(),
     val mode: SummaryMode = SummaryMode.ForYou,
@@ -55,6 +56,7 @@ class SummariesViewModel(
         }
         SummariesUiState(
             summaries = ordered,
+            categories = library.mapNotNull { it.category }.distinct(),
             savedIds = saved.map { it.id }.toSet(),
             likedIds = liked,
             mode = currentMode,

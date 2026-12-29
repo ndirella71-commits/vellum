@@ -21,6 +21,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.vellum.reader.di.AppContainer
+import com.vellum.reader.domain.model.SummaryLinks
 import com.vellum.reader.ui.components.VellumBackground
 import com.vellum.reader.ui.screens.book.BookDetailScreen
 import com.vellum.reader.ui.screens.collection.CollectionDetailScreen
@@ -29,6 +30,8 @@ import com.vellum.reader.ui.screens.home.HomeScreen
 import com.vellum.reader.ui.screens.library.LibraryScreen
 import com.vellum.reader.ui.screens.profile.ProfileScreen
 import com.vellum.reader.ui.screens.reader.ReaderScreen
+import com.vellum.reader.ui.screens.reader.WebReaderScreen
+import com.vellum.reader.ui.screens.search.SearchResultsScreen
 import com.vellum.reader.ui.screens.summaries.SummariesScreen
 import com.vellum.reader.ui.screens.summary.SummaryReaderScreen
 import com.vellum.reader.ui.screens.zlib.ZlibLoginScreen
@@ -43,6 +46,27 @@ fun VellumApp(container: AppContainer) {
     val currentTabRoute = currentRoute?.substringBefore('?')
     val tabRoutes = remember { VellumDestination.entries.map { it.route }.toSet() }
     val showBottomBar = currentTabRoute == null || currentTabRoute in tabRoutes
+
+    fun openBook(bookId: String) {
+        navController.navigate("book/${Uri.encode(bookId)}")
+    }
+
+    fun openSummary(summaryId: String) {
+        navController.navigate("summary/${Uri.encode(summaryId)}")
+    }
+
+    fun openWebReader(url: String, title: String) {
+        navController.navigate("web_reader?url=${Uri.encode(url)}&title=${Uri.encode(title)}")
+    }
+
+    fun openSummaryBook(summary: com.vellum.reader.domain.model.Summary) {
+        val url = SummaryLinks.readUrl(summary.id)
+        if (url != null) {
+            openWebReader(url, summary.title)
+        } else {
+            navController.navigate("search?query=${Uri.encode(summary.title)}")
+        }
+    }
 
     VellumBackground {
         Scaffold(
@@ -77,9 +101,9 @@ fun VellumApp(container: AppContainer) {
                         onOpenDiscover = { navController.navigateToTab(VellumDestination.Discover) },
                         onOpenProfile = { navController.navigateToTab(VellumDestination.Profile) },
                         onOpenSummaries = { navController.navigateToTab(VellumDestination.Summaries) },
-                        onOpenBook = { navController.navigate("book/$it") },
-                        onOpenReader = { navController.navigate("reader/$it") },
-                        onOpenSummary = { navController.navigate("summary/$it") },
+                        onOpenBook = ::openBook,
+                        onOpenReader = { navController.navigate("reader/${Uri.encode(it)}") },
+                        onOpenSummary = ::openSummary,
                     )
                 }
                 composable(
@@ -95,25 +119,25 @@ fun VellumApp(container: AppContainer) {
                     DiscoverScreen(
                         container = container,
                         initialQuery = query,
-                        onOpenBook = { navController.navigate("book/$it") },
-                        onOpenSummary = { navController.navigate("summary/$it") },
+                        onOpenBook = ::openBook,
+                        onOpenSummary = ::openSummary,
                         onOpenSummaries = { navController.navigateToTab(VellumDestination.Summaries) },
                     )
                 }
                 composable(VellumDestination.Library.route) {
                     LibraryScreen(
                         container = container,
-                        onOpenBook = { navController.navigate("book/$it") },
-                        onOpenCollection = { navController.navigate("collection/$it") },
+                        onOpenBook = ::openBook,
+                        onOpenCollection = { navController.navigate("collection/${Uri.encode(it)}") },
                     )
                 }
                 composable(VellumDestination.Summaries.route) {
                     SummariesScreen(
                         container = container,
-                        onOpenSummary = { navController.navigate("summary/$it") },
+                        onOpenSummary = ::openSummary,
                         onOpenDiscover = { navController.navigateToTab(VellumDestination.Discover) },
-                        onSearchAuthor = { navController.navigate("discover?query=${Uri.encode(it)}") },
-                        onSearchBook = { navController.navigate("discover?query=${Uri.encode(it)}") },
+                        onSearchAuthor = { navController.navigate("search?query=${Uri.encode(it)}") },
+                        onReadFullBook = ::openSummaryBook,
                     )
                 }
                 composable(VellumDestination.Profile.route) {
@@ -131,9 +155,10 @@ fun VellumApp(container: AppContainer) {
                         container = container,
                         bookId = bookId,
                         onBack = { navController.popBackStack() },
-                        onOpenReader = { navController.navigate("reader/$it") },
+                        onOpenReader = { navController.navigate("reader/${Uri.encode(it)}") },
                         onOpenZlibLogin = { navController.navigate("zlib_login") },
                         onOpenZlibReader = { navController.navigate("zlib_reader/${Uri.encode(it)}") },
+                        onOpenWebReader = ::openWebReader,
                     )
                 }
                 composable(
@@ -156,7 +181,7 @@ fun VellumApp(container: AppContainer) {
                         container = container,
                         summaryId = summaryId,
                         onBack = { navController.popBackStack() },
-                        onSearchBook = { navController.navigate("discover?query=${Uri.encode(it)}") },
+                        onReadFullBook = ::openSummaryBook,
                     )
                 }
                 composable(
@@ -168,7 +193,45 @@ fun VellumApp(container: AppContainer) {
                         container = container,
                         collectionId = collectionId,
                         onBack = { navController.popBackStack() },
-                        onOpenBook = { navController.navigate("book/$it") },
+                        onOpenBook = ::openBook,
+                    )
+                }
+                composable(
+                    route = "search?query={query}",
+                    arguments = listOf(
+                        navArgument("query") {
+                            type = NavType.StringType
+                            defaultValue = ""
+                        },
+                    ),
+                ) { entry ->
+                    val query = entry.arguments?.getString("query").orEmpty()
+                    SearchResultsScreen(
+                        container = container,
+                        query = query,
+                        onBack = { navController.popBackStack() },
+                        onOpenBook = ::openBook,
+                    )
+                }
+                composable(
+                    route = "web_reader?url={url}&title={title}",
+                    arguments = listOf(
+                        navArgument("url") {
+                            type = NavType.StringType
+                            defaultValue = ""
+                        },
+                        navArgument("title") {
+                            type = NavType.StringType
+                            defaultValue = ""
+                        },
+                    ),
+                ) { entry ->
+                    val url = entry.arguments?.getString("url").orEmpty()
+                    val title = entry.arguments?.getString("title").orEmpty()
+                    WebReaderScreen(
+                        title = title,
+                        url = url,
+                        onBack = { navController.popBackStack() },
                     )
                 }
                 composable("zlib_login") {

@@ -17,6 +17,30 @@ interface BookDao {
     @Query("SELECT * FROM books ORDER BY updatedAt DESC")
     fun observeAll(): Flow<List<BookEntity>>
 
+    /** Only books the user actually owns, saved, liked, is reading, or shelved. */
+    @Query(
+        "SELECT DISTINCT b.* FROM books b " +
+            "LEFT JOIN saved_books s ON s.bookId = b.id " +
+            "LEFT JOIN likes l ON l.bookId = b.id " +
+            "LEFT JOIN reading_progress p ON p.bookId = b.id " +
+            "LEFT JOIN collection_books c ON c.bookId = b.id " +
+            "WHERE b.locallyImported = 1 OR s.bookId IS NOT NULL OR l.bookId IS NOT NULL " +
+            "OR p.bookId IS NOT NULL OR c.bookId IS NOT NULL " +
+            "ORDER BY b.updatedAt DESC",
+    )
+    fun observeLibraryBooks(): Flow<List<BookEntity>>
+
+    @Query(
+        "SELECT COUNT(DISTINCT b.id) FROM books b " +
+            "LEFT JOIN saved_books s ON s.bookId = b.id " +
+            "LEFT JOIN likes l ON l.bookId = b.id " +
+            "LEFT JOIN reading_progress p ON p.bookId = b.id " +
+            "LEFT JOIN collection_books c ON c.bookId = b.id " +
+            "WHERE b.locallyImported = 1 OR s.bookId IS NOT NULL OR l.bookId IS NOT NULL " +
+            "OR p.bookId IS NOT NULL OR c.bookId IS NOT NULL",
+    )
+    fun observeLibraryCount(): Flow<Int>
+
     @Query("SELECT * FROM books WHERE locallyImported = 1 ORDER BY updatedAt DESC")
     fun observeImported(): Flow<List<BookEntity>>
 

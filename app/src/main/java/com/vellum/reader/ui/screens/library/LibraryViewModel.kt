@@ -48,7 +48,7 @@ class LibraryViewModel(
 ) : ViewModel() {
 
     private val base = combine(
-        libraryRepository.observeBooks(),
+        libraryRepository.observeLibraryBooks(),
         libraryRepository.observeAllProgress(),
         libraryRepository.observeLikedIds(),
         libraryRepository.observeSavedIds(),

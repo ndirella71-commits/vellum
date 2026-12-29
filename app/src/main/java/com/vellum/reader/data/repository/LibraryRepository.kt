@@ -29,6 +29,7 @@ import java.util.UUID
 
 interface LibraryRepository {
     fun observeBooks(): Flow<List<Book>>
+    fun observeLibraryBooks(): Flow<List<Book>>
     fun observeImportedBooks(): Flow<List<Book>>
     fun observeBook(bookId: String): Flow<Book?>
     suspend fun getBook(bookId: String): Book?
@@ -69,6 +70,11 @@ class DefaultLibraryRepository(
 
     override fun observeBooks(): Flow<List<Book>> =
         bookDao.observeAll().map { entities ->
+            entities.map { entity -> entity.toDomain(authorDao.getForBook(entity.id).map { it.name }) }
+        }
+
+    override fun observeLibraryBooks(): Flow<List<Book>> =
+        bookDao.observeLibraryBooks().map { entities ->
             entities.map { entity -> entity.toDomain(authorDao.getForBook(entity.id).map { it.name }) }
         }
 
@@ -191,7 +197,7 @@ class DefaultLibraryRepository(
     override fun observeCollectionBookIds(collectionId: String): Flow<List<String>> =
         collectionDao.observeBookIds(collectionId)
 
-    override fun observeBookCount(): Flow<Int> = bookDao.observeCount()
+    override fun observeBookCount(): Flow<Int> = bookDao.observeLibraryCount()
 
     override fun observeTotalReadingSeconds(): Flow<Long> = historyDao.observeTotalSeconds()
 

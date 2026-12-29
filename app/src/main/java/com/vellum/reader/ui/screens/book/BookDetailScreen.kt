@@ -42,8 +42,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
+import com.vellum.reader.core.util.HtmlText
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -70,6 +70,7 @@ fun BookDetailScreen(
     onOpenReader: (String) -> Unit,
     onOpenZlibLogin: () -> Unit,
     onOpenZlibReader: (String) -> Unit,
+    onOpenWebReader: (String, String) -> Unit,
 ) {
     val viewModel: BookDetailViewModel = viewModel(
         key = "book-$bookId",
@@ -87,7 +88,6 @@ fun BookDetailScreen(
         },
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val uriHandler = LocalUriHandler.current
     var showCreateCollection by remember { mutableStateOf(false) }
     var collectionName by remember { mutableStateOf("") }
 
@@ -229,7 +229,7 @@ fun BookDetailScreen(
                     }
                 }
 
-                val description = state.details?.description ?: book.description
+                val description = HtmlText.clean(state.details?.description ?: book.description)
                 if (!description.isNullOrBlank()) {
                     Spacer(Modifier.height(16.dp))
                     Text(
@@ -330,13 +330,21 @@ fun BookDetailScreen(
                     Spacer(Modifier.height(10.dp))
                 }
 
-                if (!book.sourceUrl.isNullOrBlank()) {
-                    GhostButton(
-                        text = "Open source",
-                        onClick = { runCatching { uriHandler.openUri(book.sourceUrl) } },
+                val readUrl = state.details?.book?.readUrl ?: book.readUrl
+                if (book.source != "zlib" && book.source != "local" && !readUrl.isNullOrBlank()) {
+                    GoldButton(
+                        text = "Read in Vellum",
+                        onClick = { onOpenWebReader(readUrl, book.title) },
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(10.dp))
+                } else if (book.source != "zlib" && book.source != "local") {
+                    Text(
+                        text = "No in-app preview is available for this edition.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VellumColors.Slate,
+                        modifier = Modifier.padding(bottom = 10.dp),
+                    )
                 }
 
                 Spacer(Modifier.height(8.dp))
