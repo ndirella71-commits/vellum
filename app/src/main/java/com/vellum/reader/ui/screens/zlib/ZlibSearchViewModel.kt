@@ -53,7 +53,7 @@ class ZlibSearchViewModel(
             }
         }
         if (initialQuery.isNotBlank()) {
-            search(initialQuery.trim(), reset = true)
+            viewModelScope.launch { search(initialQuery.trim(), reset = true) }
         }
     }
 

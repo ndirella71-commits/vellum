@@ -70,7 +70,7 @@ class ZlibDownloadService : Service() {
                         ZlibDownloadStatus(bookId = bookId, success = true, progress = 1f),
                     )
                     notify(doneNotification(book.title))
-                    ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_DETACH)
+                    ServiceCompat.stopForeground(this@ZlibDownloadService, ServiceCompat.STOP_FOREGROUND_DETACH)
                     stopSelf()
                 }
                 is DownloadResult.Failure -> finishFailure(
