@@ -108,17 +108,23 @@ class ArchiveDownloader(
 
     private fun pickFile(meta: JSONObject): Pair<String, ReaderFormat>? {
         val files = meta.optJSONArray("files") ?: return null
-        val open = (0 until files.length())
+        data class Candidate(val name: String, val format: ReaderFormat, val size: Long)
+
+        val candidates = (0 until files.length())
             .mapNotNull { files.optJSONObject(it) }
             .filter { it.optString("private") != "true" }
-            .map { it.optString("name") }
-            .filter { it.isNotBlank() }
-        val order = listOf(ReaderFormat.EPUB, ReaderFormat.PDF, ReaderFormat.TXT, ReaderFormat.CBZ)
-        for (format in order) {
-            val match = open.firstOrNull { ReaderFormat.fromFileName(it) == format } ?: continue
-            return match to format
-        }
-        return null
+            .mapNotNull { file ->
+                val name = file.optString("name")
+                val format = ReaderFormat.fromFileName(name)
+                if (name.isBlank() || format !in PREFERRED_FORMATS) return@mapNotNull null
+                Candidate(name, format, file.optString("size").toLongOrNull() ?: 0L)
+            }
+        // Internet Archive items often bundle a short introduction/summary PDF next to the real
+        // book. Drop those decoys and take the largest remaining book file.
+        val good = candidates.filter { !JUNK_FILE_NAME.containsMatchIn(it.name) }
+        val pool = if (good.isNotEmpty()) good else candidates
+        val best = pool.maxByOrNull { it.size } ?: return null
+        return best.name to best.format
     }
 
     private fun formatSize(bytes: Long): String = when {
@@ -146,4 +152,18 @@ class ArchiveDownloader(
             if (!it.isSuccessful) throw IOException("Internet Archive did not respond (${it.code}).")
             it.body?.string() ?: throw IOException("Empty response.")
         }
+
+    companion object {
+        private val PREFERRED_FORMATS = setOf(
+            ReaderFormat.EPUB,
+            ReaderFormat.PDF,
+            ReaderFormat.TXT,
+            ReaderFormat.CBZ,
+        )
+        private val JUNK_FILE_NAME = Regex(
+            "(summary|introduction|preview|sample|excerpt|cover|metadata|thumb|small|medium|" +
+                "_chocr|_hocr|scandata|abbyy|djvu\\.xml|_page_numbers|_jp2)",
+            RegexOption.IGNORE_CASE,
+        )
+    }
 }

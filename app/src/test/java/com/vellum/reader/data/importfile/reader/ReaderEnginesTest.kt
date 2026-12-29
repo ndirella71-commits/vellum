@@ -102,9 +102,10 @@ class ReaderEnginesTest {
         assertEquals("Ada Lovelace", document.author)
         assertEquals(2, document.chapters.size)
         assertEquals("Opening", document.chapters[0].title)
-        assertEquals(listOf("First paragraph.", "Second paragraph."), document.chapters[0].paragraphs)
+        assertEquals(true, document.chapters[0].hasHeading)
+        assertEquals(listOf("Opening", "First paragraph.", "Second paragraph."), document.chapters[0].paragraphs)
         assertEquals("Closing", document.chapters[1].title)
-        assertEquals(listOf("Final paragraph."), document.chapters[1].paragraphs)
+        assertEquals(listOf("Closing", "Final paragraph."), document.chapters[1].paragraphs)
     }
 
     @Test

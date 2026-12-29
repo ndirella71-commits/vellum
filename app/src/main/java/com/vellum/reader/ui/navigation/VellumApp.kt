@@ -133,6 +133,7 @@ fun VellumApp(container: AppContainer) {
                         onSearchAuthor = { navController.navigate("search?query=${Uri.encode(it)}") },
                         onOpenReader = ::openReader,
                         onOpenWebReader = ::openWebReader,
+                        onOpenBook = ::openBook,
                     )
                 }
                 composable(VellumDestination.Profile.route) {
@@ -178,6 +179,7 @@ fun VellumApp(container: AppContainer) {
                         onBack = { navController.popBackStack() },
                         onOpenReader = ::openReader,
                         onOpenWebReader = ::openWebReader,
+                        onOpenBook = ::openBook,
                     )
                 }
                 composable(

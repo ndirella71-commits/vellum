@@ -89,6 +89,9 @@ class EpubReaderEngine(
             opf.select("spine > itemref").forEach { itemref ->
                 val item = manifest[itemref.attr("idref")] ?: return@forEach
                 if (item.mediaType !in TEXT_MEDIA_TYPES) return@forEach
+                // Never treat the generated navigation / table-of-contents document as a chapter.
+                if (item.properties.split(' ').any { it.equals("nav", ignoreCase = true) }) return@forEach
+                if (TOC_HREF.matches(item.href.lowercase())) return@forEach
                 val entryPath = resolvePath(baseDir, item.href)
                 val entry = zip.getEntry(entryPath)
                     ?: zip.getEntry(entryPath.replace("%20", " "))
@@ -96,17 +99,17 @@ class EpubReaderEngine(
                 val html = zip.getInputStream(entry).use { it.readBytes().toString(Charsets.UTF_8) }
                 val doc = Jsoup.parse(html)
                 doc.select("script, style").remove()
-                val chapterTitle = doc.selectFirst("h1, h2, h3")?.text()?.trim()
-                    ?.takeIf { it.isNotEmpty() }
-                    ?: "Chapter ${chapters.size + 1}"
-                val paragraphs = extractParagraphs(doc).let { list ->
-                    if (list.firstOrNull() == chapterTitle) list.drop(1) else list
-                }
+                val heading = doc.selectFirst("h1, h2, h3")?.text()?.trim()?.takeIf { it.isNotEmpty() }
+                val chapterTitle = heading ?: "Section ${chapters.size + 1}"
+                // Keep every paragraph exactly as the book has it; the reader drops the first
+                // paragraph only when it duplicates the chapter heading it renders itself.
+                val paragraphs = extractParagraphs(doc)
                 if (paragraphs.isNotEmpty()) {
                     chapters += ReaderChapter(
                         id = "ch-${chapters.size}",
                         title = chapterTitle,
                         paragraphs = paragraphs,
+                        hasHeading = heading != null,
                     )
                 }
             }
@@ -182,5 +185,6 @@ class EpubReaderEngine(
     companion object {
         private val TEXT_MEDIA_TYPES = setOf("application/xhtml+xml", "text/html", "application/xml")
         private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "gif")
+        private val TOC_HREF = Regex("(^|/)(nav|toc|contents)[^/]*\\.(x?html?|xml)$")
     }
 }

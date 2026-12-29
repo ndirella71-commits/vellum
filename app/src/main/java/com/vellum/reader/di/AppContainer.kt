@@ -166,8 +166,11 @@ class AppContainer(context: Context) {
     )
     val bookContentService: BookContentService = BookContentService(
         importedFileDao = database.importedFileDao(),
+        bookDao = database.bookDao(),
         zlibDownloadManager = zlibDownloadManager,
+        zlibProvider = zlibProvider,
         archiveDownloader = archiveDownloader,
+        clock = clock,
     )
 
     // Reader engines: TXT, EPUB, PDF, CBZ. CBR/MOBI import but report unsupported for reading.

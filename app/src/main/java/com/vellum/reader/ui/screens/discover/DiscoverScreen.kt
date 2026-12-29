@@ -195,177 +195,172 @@ fun DiscoverScreen(
                 items(DiscoverMode.entries) { mode ->
                     VellumChip(
                         label = mode.label,
-                        selected = state.mode == mode,
+                        selected = state.mode == mode && state.searchedQuery.isBlank(),
                         onClick = { viewModel.selectMode(mode) },
                     )
                 }
             }
         }
 
-        when (state.mode) {
-            DiscoverMode.ForYou -> {
+        // Search results take priority over whichever mode chip is selected.
+        if (state.searchedQuery.isNotBlank()) {
+            item {
+                SectionHeader(
+                    title = "Results for \"${state.searchedQuery}\"",
+                    actionLabel = "Clear",
+                    onAction = viewModel::clearSearch,
+                )
+            }
+            if (state.loading) {
+                item { LoadingRow() }
+            }
+            if (state.error != null) {
+                item { ErrorCard(state.error.orEmpty()) }
+            }
+            if (state.results.isEmpty() && !state.loading && state.error == null) {
                 item {
-                    GlassCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = { viewModel.searchFor("classic literature") },
-                    ) {
-                        Text(
-                            text = "CURATED COLLECTION",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = VellumColors.Gold,
-                            letterSpacing = 1.5.sp,
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = "Timeless Classics",
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = VellumColors.Ivory,
-                        )
-                        Text(
-                            text = "Books that never fade. Tap to search the catalogue.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = VellumColors.Slate,
-                        )
-                    }
-                }
-                item {
-                    SectionHeader(
-                        title = "Trending Now",
-                        actionLabel = "See all",
-                        onAction = { viewModel.selectMode(DiscoverMode.Trending) },
+                    EmptyState(
+                        icon = Icons.Outlined.Search,
+                        title = "No results for \"${state.searchedQuery}\"",
+                        message = "Try a different title, author or topic.",
                     )
-                }
-                item {
-                    if (state.trending.isEmpty()) {
-                        GlassCard(modifier = Modifier.fillMaxWidth()) {
-                            Text(
-                                text = "Loading trending books…",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = VellumColors.Slate,
-                            )
-                        }
-                    } else {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            items(state.trending, key = { it.id }) { book ->
-                                BookTile(book = book, onClick = { onOpenBook(book.id) })
-                            }
-                        }
-                    }
-                }
-                item { SectionHeader(title = "Explore by Genre") }
-                item { GenreGrid(onGenre = viewModel::searchFor) }
-                item {
-                    SectionHeader(
-                        title = "Recommended for You",
-                        actionLabel = "See all",
-                        onAction = onOpenSummaries,
-                    )
-                }
-                item {
-                    if (state.summaries.isEmpty()) {
-                        GlassCard(modifier = Modifier.fillMaxWidth()) {
-                            Text(
-                                text = "Summaries are loading…",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = VellumColors.Slate,
-                            )
-                        }
-                    } else {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            items(state.summaries, key = { it.id }) { summary ->
-                                SummaryTile(summary = summary, onClick = { onOpenSummary(summary.id) })
-                            }
-                        }
-                    }
                 }
             }
-
-            DiscoverMode.Genres -> {
-                item { GenreGrid(onGenre = viewModel::searchFor) }
-                if (state.loading) {
-                    item { LoadingRow() }
+            items(state.results, key = { it.id }) { book ->
+                SearchResultRow(book = book, onClick = { onOpenBook(book.id) })
+            }
+            if (state.loadingMore) {
+                item { LoadingRow() }
+            }
+            if (state.hasMore && state.results.isNotEmpty()) {
+                item {
+                    GhostButton(
+                        text = "Load more",
+                        onClick = viewModel::loadMore,
+                        enabled = !state.loadingMore,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
-                if (state.error != null) {
-                    item { ErrorCard(state.error.orEmpty()) }
-                }
-                if (state.results.isNotEmpty()) {
+            }
+        } else {
+            when (state.mode) {
+                DiscoverMode.ForYou -> {
+                    item {
+                        GlassCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = { viewModel.searchFor("classic literature") },
+                        ) {
+                            Text(
+                                text = "CURATED COLLECTION",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = VellumColors.Gold,
+                                letterSpacing = 1.5.sp,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "Timeless Classics",
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = VellumColors.Ivory,
+                            )
+                            Text(
+                                text = "Books that never fade. Tap to search the catalogue.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = VellumColors.Slate,
+                            )
+                        }
+                    }
                     item {
                         SectionHeader(
-                            title = "Results for \"${state.searchedQuery}\"",
-                            actionLabel = "Clear",
-                            onAction = { viewModel.selectMode(DiscoverMode.Genres) },
+                            title = "Trending Now",
+                            actionLabel = "See all",
+                            onAction = { viewModel.selectMode(DiscoverMode.Trending) },
                         )
                     }
-                    items(state.results, key = { it.id }) { book ->
-                        SearchResultRow(book = book, onClick = { onOpenBook(book.id) })
-                    }
-                    if (state.hasMore) {
-                        item {
-                            GhostButton(
-                                text = if (state.loadingMore) "Loading…" else "Load more",
-                                onClick = viewModel::loadMore,
-                                enabled = !state.loadingMore,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
+                    item {
+                        if (state.trending.isEmpty()) {
+                            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                                Text(
+                                    text = "Loading trending books…",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = VellumColors.Slate,
+                                )
+                            }
+                        } else {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                items(state.trending, key = { it.id }) { book ->
+                                    BookTile(book = book, onClick = { onOpenBook(book.id) })
+                                }
+                            }
                         }
                     }
-                }
-            }
-
-            else -> {
-                if (state.loading) {
-                    item { LoadingRow() }
-                }
-                if (state.error != null) {
-                    item { ErrorCard(state.error.orEmpty()) }
-                }
-                if (state.results.isEmpty() && !state.loading && state.error == null && state.searchedQuery.isNotBlank()) {
+                    item { SectionHeader(title = "Explore by Genre") }
+                    item { GenreGrid(onGenre = viewModel::searchFor) }
                     item {
-                        EmptyState(
-                            icon = Icons.Outlined.Search,
-                            title = "No results for \"${state.searchedQuery}\"",
-                            message = "Try a different title, author or topic.",
+                        SectionHeader(
+                            title = "Recommended for You",
+                            actionLabel = "See all",
+                            onAction = onOpenSummaries,
                         )
                     }
-                }
-                if (state.results.isEmpty() && state.searchedQuery.isBlank() && state.history.isNotEmpty()) {
                     item {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                text = "Recent searches",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = VellumColors.Slate,
-                            )
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(state.history) { query ->
-                                    GlassPill(
-                                        modifier = Modifier.clickable { viewModel.searchFor(query) },
-                                    ) {
-                                        Text(
-                                            text = query,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = VellumColors.IvoryMuted,
-                                        )
-                                    }
+                        if (state.summaries.isEmpty()) {
+                            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                                Text(
+                                    text = "Summaries are loading…",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = VellumColors.Slate,
+                                )
+                            }
+                        } else {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                items(state.summaries, key = { it.id }) { summary ->
+                                    SummaryTile(summary = summary, onClick = { onOpenSummary(summary.id) })
                                 }
                             }
                         }
                     }
                 }
-                items(state.results, key = { it.id }) { book ->
-                    SearchResultRow(book = book, onClick = { onOpenBook(book.id) })
+
+                DiscoverMode.Genres -> {
+                    item { GenreGrid(onGenre = viewModel::searchFor) }
                 }
-                if (state.loadingMore) {
-                    item { LoadingRow() }
-                }
-                if (state.hasMore && state.results.isNotEmpty()) {
-                    item {
-                        GhostButton(
-                            text = "Load more",
-                            onClick = viewModel::loadMore,
-                            enabled = !state.loadingMore,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+
+                else -> {
+                    if (state.history.isNotEmpty()) {
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = "Recent searches",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = VellumColors.Slate,
+                                )
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    items(state.history) { query ->
+                                        GlassPill(
+                                            modifier = Modifier.clickable { viewModel.searchFor(query) },
+                                        ) {
+                                            Text(
+                                                text = query,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = VellumColors.IvoryMuted,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        item {
+                            EmptyState(
+                                icon = Icons.Outlined.Search,
+                                title = when (state.mode) {
+                                    DiscoverMode.Authors -> "Search by author"
+                                    DiscoverMode.Trending -> "Trending books"
+                                    else -> "Hidden gems"
+                                },
+                                message = "Type a name or topic above and tap Search.",
+                            )
+                        }
                     }
                 }
             }
@@ -590,5 +585,6 @@ fun sourceLabel(source: String): String = when (source) {
     "internet_archive" -> "Internet Archive"
     "zlib" -> "Z-Library"
     "local" -> "Local"
+    "gutenberg" -> "Project Gutenberg"
     else -> source
 }

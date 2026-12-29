@@ -114,6 +114,21 @@ class DiscoverViewModel(
         }
     }
 
+    fun clearSearch() {
+        _state.update {
+            it.copy(
+                query = "",
+                searchedQuery = "",
+                results = emptyList(),
+                error = null,
+                loading = false,
+                loadingMore = false,
+                page = 1,
+                hasMore = true,
+            )
+        }
+    }
+
     fun loadMore() {
         val current = _state.value
         if (current.loading || current.loadingMore || !current.hasMore || current.searchedQuery.isBlank()) return

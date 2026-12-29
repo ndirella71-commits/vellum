@@ -30,6 +30,7 @@ data class ReaderChapter(
     val id: String,
     val title: String,
     val paragraphs: List<String>,
+    val hasHeading: Boolean = false,
 )
 
 /** A parsed book ready for the reader UI. Text formats fill chapters; page formats fill pageCount. */

@@ -37,6 +37,7 @@ class TxtReaderEngine : ReaderEngine {
         val heading = Regex("^(chapter|part|book|prologue|epilogue)\\b.*$", RegexOption.IGNORE_CASE)
         val chapters = mutableListOf<ReaderChapter>()
         var currentTitle = "Text"
+        var currentHasHeading = false
         val paragraphs = mutableListOf<String>()
         val buffer = StringBuilder()
 
@@ -53,9 +54,12 @@ class TxtReaderEngine : ReaderEngine {
                     id = "ch-${chapters.size}",
                     title = currentTitle,
                     paragraphs = paragraphs.toList(),
+                    hasHeading = currentHasHeading,
                 )
                 paragraphs.clear()
             }
+            currentTitle = "Text"
+            currentHasHeading = false
         }
 
         for (line in lines) {
@@ -67,6 +71,7 @@ class TxtReaderEngine : ReaderEngine {
             if (trimmed.length <= 80 && heading.matches(trimmed)) {
                 flushChapter()
                 currentTitle = trimmed
+                currentHasHeading = true
                 continue
             }
             if (buffer.isNotEmpty()) buffer.append(' ')

@@ -67,6 +67,7 @@ fun SummaryReaderScreen(
     onBack: () -> Unit,
     onOpenReader: (String) -> Unit,
     onOpenWebReader: (String, String) -> Unit,
+    onOpenBook: (String) -> Unit,
 ) {
     val viewModel: SummaryReaderViewModel = viewModel(
         key = "summary-$summaryId",
@@ -285,6 +286,10 @@ fun SummaryReaderScreen(
                 GoldButton(
                     text = if (preparing) "Preparing…" else "Read Full Book",
                     onClick = {
+                        if (summary.id.startsWith("book:")) {
+                            onOpenBook(summary.id.removePrefix("book:"))
+                            return@GoldButton
+                        }
                         if (preparing) return@GoldButton
                         preparing = true
                         scope.launch {

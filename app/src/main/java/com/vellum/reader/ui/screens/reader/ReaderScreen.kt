@@ -38,6 +38,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -45,6 +47,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -118,50 +121,57 @@ fun ReaderScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val palette = state.settings.theme.palette()
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(palette.background),
+    // Every reader surface (page text, header, toolbar, dialogs) inherits the active theme's
+    // text colour; nothing is left to the app-wide dark colour scheme.
+    CompositionLocalProvider(
+        LocalContentColor provides palette.text,
+        LocalTextStyle provides TextStyle(color = palette.text),
     ) {
-        when {
-            state.loading -> LoadingView(palette)
-            state.error != null -> MessageView(
-                title = "Can't open this book",
-                message = state.error.orEmpty(),
-                palette = palette,
-                onBack = onBack,
-            )
-            state.unsupportedFormat != null -> MessageView(
-                title = "Format not supported yet",
-                message = "${state.unsupportedFormat} files can be imported and stored, but in-app reading is available for EPUB, PDF, TXT and CBZ.",
-                palette = palette,
-                onBack = onBack,
-            )
-            state.document != null -> {
-                val document = state.document!!
-                when (document.format) {
-                    ReaderFormat.PDF -> PageReaderScreen(
-                        state = state,
-                        viewModel = viewModel,
-                        palette = palette,
-                        onBack = onBack,
-                        pageCount = document.pageCount ?: 0,
-                        kind = PageKind.Pdf,
-                    )
-                    ReaderFormat.CBZ -> PageReaderScreen(
-                        state = state,
-                        viewModel = viewModel,
-                        palette = palette,
-                        onBack = onBack,
-                        pageCount = document.pageCount ?: 0,
-                        kind = PageKind.Cbz,
-                    )
-                    else -> TextReaderScreen(
-                        state = state,
-                        viewModel = viewModel,
-                        palette = palette,
-                        onBack = onBack,
-                    )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(palette.background),
+        ) {
+            when {
+                state.loading -> LoadingView(palette)
+                state.error != null -> MessageView(
+                    title = "Can't open this book",
+                    message = state.error.orEmpty(),
+                    palette = palette,
+                    onBack = onBack,
+                )
+                state.unsupportedFormat != null -> MessageView(
+                    title = "Format not supported yet",
+                    message = "${state.unsupportedFormat} files can be imported and stored, but in-app reading is available for EPUB, PDF, TXT and CBZ.",
+                    palette = palette,
+                    onBack = onBack,
+                )
+                state.document != null -> {
+                    val document = state.document!!
+                    when (document.format) {
+                        ReaderFormat.PDF -> PageReaderScreen(
+                            state = state,
+                            viewModel = viewModel,
+                            palette = palette,
+                            onBack = onBack,
+                            pageCount = document.pageCount ?: 0,
+                            kind = PageKind.Pdf,
+                        )
+                        ReaderFormat.CBZ -> PageReaderScreen(
+                            state = state,
+                            viewModel = viewModel,
+                            palette = palette,
+                            onBack = onBack,
+                            pageCount = document.pageCount ?: 0,
+                            kind = PageKind.Cbz,
+                        )
+                        else -> TextReaderScreen(
+                            state = state,
+                            viewModel = viewModel,
+                            palette = palette,
+                            onBack = onBack,
+                        )
+                    }
                 }
             }
         }
@@ -202,7 +212,11 @@ private fun MessageView(
 
 private sealed interface ReaderBlock {
     data class Heading(val chapterIndex: Int, val label: String, val title: String) : ReaderBlock
-    data class Paragraph(val text: String, val continued: Boolean = false) : ReaderBlock
+    data class Paragraph(
+        val text: String,
+        val continued: Boolean = false,
+        val chapterIndex: Int = 0,
+    ) : ReaderBlock
 }
 
 private data class ReaderPage(val blocks: List<ReaderBlock>)
@@ -231,49 +245,45 @@ private fun TextReaderScreen(
         buildList {
             val multiChapter = document.chapters.size > 1
             document.chapters.forEachIndexed { index, chapter ->
-                val title = chapter.title.trim()
-                if (multiChapter) {
-                    // Use the book's own section title; never invent "Chapter N" labels.
-                    if (title.isNotEmpty() && !title.equals("Text", ignoreCase = true)) {
-                        add(ReaderBlock.Heading(index, "", title))
-                    }
-                } else {
-                    add(ReaderBlock.Heading(0, "", document.title))
+                val paragraphs = chapter.paragraphs
+                var start = 0
+                // Only real headings that exist in the book itself become headings.
+                if (multiChapter && chapter.hasHeading && chapter.title.isNotBlank()) {
+                    val title = chapter.title.trim()
+                    add(ReaderBlock.Heading(index, "", title))
+                    if (paragraphs.firstOrNull()?.trim().equals(title, ignoreCase = true)) start = 1
                 }
-                chapter.paragraphs.forEach { add(ReaderBlock.Paragraph(it)) }
+                for (i in start until paragraphs.size) {
+                    add(ReaderBlock.Paragraph(paragraphs[i], chapterIndex = index))
+                }
             }
         }
     }
     val family = if (settings.fontFamily == ReaderFont.Serif) PlayfairFamily else ManropeFamily
-    val bodyStyle = remember(settings, family, palette) {
-        TextStyle(
-            fontFamily = family,
-            fontSize = settings.fontSize.sp,
-            lineHeight = (settings.fontSize * settings.lineHeight).sp,
-            textAlign = TextAlign.Justify,
-            textIndent = TextIndent(firstLine = 1.5.em),
-            color = palette.text,
-        )
-    }
-    val labelStyle = remember(family, palette) {
-        TextStyle(
-            fontFamily = family,
-            fontSize = 16.sp,
-            lineHeight = 20.sp,
-            color = palette.accent,
-            textAlign = TextAlign.Center,
-        )
-    }
-    val titleStyle = remember(settings, family, palette) {
-        TextStyle(
-            fontFamily = family,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = (settings.fontSize + 9).sp,
-            lineHeight = ((settings.fontSize + 9) * 1.2f).sp,
-            textAlign = TextAlign.Center,
-            color = palette.text,
-        )
-    }
+    // Rebuilt every composition so a theme change can never leave a stale text colour behind.
+    val bodyStyle = TextStyle(
+        fontFamily = family,
+        fontSize = settings.fontSize.sp,
+        lineHeight = (settings.fontSize * settings.lineHeight).sp,
+        textAlign = TextAlign.Justify,
+        textIndent = TextIndent(firstLine = 1.5.em),
+        color = palette.text,
+    )
+    val labelStyle = TextStyle(
+        fontFamily = family,
+        fontSize = 16.sp,
+        lineHeight = 20.sp,
+        color = palette.accent,
+        textAlign = TextAlign.Center,
+    )
+    val titleStyle = TextStyle(
+        fontFamily = family,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = (settings.fontSize + 9).sp,
+        lineHeight = ((settings.fontSize + 9) * 1.2f).sp,
+        textAlign = TextAlign.Center,
+        color = palette.text,
+    )
     val paragraphGap = (settings.fontSize * 0.9f).dp
     val headingTopGap = 28.dp
     val headingGap = 16.dp
@@ -282,8 +292,12 @@ private fun TextReaderScreen(
     val chapterPages = remember(pages) {
         val map = mutableMapOf<Int, Int>()
         pages.forEachIndexed { pageIndex, page ->
-            page.blocks.filterIsInstance<ReaderBlock.Heading>().forEach { heading ->
-                if (!map.containsKey(heading.chapterIndex)) map[heading.chapterIndex] = pageIndex
+            page.blocks.forEach { block ->
+                val chapterIndex = when (block) {
+                    is ReaderBlock.Heading -> block.chapterIndex
+                    is ReaderBlock.Paragraph -> block.chapterIndex
+                }
+                if (!map.containsKey(chapterIndex)) map[chapterIndex] = pageIndex
             }
         }
         map
@@ -406,7 +420,7 @@ private fun TextReaderScreen(
                                         }
                                         Spacer(Modifier.height(headingLabelGap))
                                     }
-                                    Text(text = block.title, style = titleStyle)
+                                    Text(text = block.title, style = titleStyle, color = palette.text)
                                 }
                             }
                             is ReaderBlock.Paragraph -> {
@@ -415,6 +429,7 @@ private fun TextReaderScreen(
                                     style = bodyStyle.copy(
                                         textIndent = if (block.continued) TextIndent.None else TextIndent(firstLine = 1.5.em),
                                     ),
+                                    color = palette.text,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(bottom = paragraphGap),
@@ -436,13 +451,13 @@ private fun TextReaderScreen(
         val currentPage = pagerState.currentPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
         val percent = if (pageCount == 0) 0f else (currentPage + 1).toFloat() / pageCount
         val currentChapterTitle = remember(pages, currentPage, document) {
-            var title = document.title
-            for (index in 0..currentPage.coerceAtMost(pages.size - 1)) {
-                pages.getOrNull(index)?.blocks?.filterIsInstance<ReaderBlock.Heading>()?.lastOrNull()?.let { heading ->
-                    title = heading.title
+            val chapterIndex = pages.getOrNull(currentPage)?.blocks?.lastOrNull()?.let { block ->
+                when (block) {
+                    is ReaderBlock.Heading -> block.chapterIndex
+                    is ReaderBlock.Paragraph -> block.chapterIndex
                 }
             }
-            title
+            chapterIndex?.let { document.chapters.getOrNull(it)?.title } ?: document.title
         }
         val minutesLeft = remember(pages, currentPage) {
             val words = pages.drop(currentPage).sumOf { page ->
@@ -621,7 +636,13 @@ private fun paginate(
                     val endChar = layout.getLineEnd(lineEnd - 1)
                     val chunk = remainingText.substring(0, endChar).trimEnd()
                     if (chunk.isNotBlank()) {
-                        current.add(ReaderBlock.Paragraph(chunk, continued = !firstChunk))
+                        current.add(
+                            ReaderBlock.Paragraph(
+                                text = chunk,
+                                continued = !firstChunk,
+                                chapterIndex = block.chapterIndex,
+                            ),
+                        )
                     }
                     used += consumed + paragraphGapPx
                     remainingText = remainingText.substring(endChar).trimStart()

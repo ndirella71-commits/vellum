@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Lightbulb
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Icon
@@ -89,6 +90,7 @@ fun SummariesScreen(
     onSearchAuthor: (String) -> Unit,
     onOpenReader: (String) -> Unit,
     onOpenWebReader: (String, String) -> Unit,
+    onOpenBook: (String) -> Unit,
 ) {
     val viewModel: SummariesViewModel = viewModel(
         factory = viewModelFactory {
@@ -96,6 +98,9 @@ fun SummariesScreen(
                 SummariesViewModel(
                     summaryRepository = container.summaryRepository,
                     preferencesRepository = container.preferencesRepository,
+                    libraryRepository = container.libraryRepository,
+                    bookSearchRepository = container.bookSearchRepository,
+                    zlibSessionManager = container.zlibSessionManager,
                 )
             }
         },
@@ -106,6 +111,10 @@ fun SummariesScreen(
     var preparingId by remember { mutableStateOf<String?>(null) }
 
     fun readFullBook(summary: Summary) {
+        if (summary.id.startsWith(SummariesViewModel.CATALOGUE_PREFIX)) {
+            onOpenBook(summary.id.removePrefix(SummariesViewModel.CATALOGUE_PREFIX))
+            return
+        }
         if (preparingId != null) return
         preparingId = summary.id
         scope.launch {
@@ -147,6 +156,12 @@ fun SummariesScreen(
                     color = VellumColors.IvoryMuted,
                 )
             }
+            IconCircleButton(
+                icon = Icons.Outlined.Refresh,
+                contentDescription = "Refresh summaries",
+                onClick = { viewModel.refresh() },
+            )
+            Spacer(Modifier.width(10.dp))
             IconCircleButton(
                 icon = Icons.Outlined.Search,
                 contentDescription = "Search books",
