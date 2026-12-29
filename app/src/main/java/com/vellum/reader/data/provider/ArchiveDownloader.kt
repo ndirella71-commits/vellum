@@ -52,9 +52,9 @@ class ArchiveDownloader(
             target.delete()
             throw e
         }
-        if (target.length() == 0L) {
+        if (target.length() == 0L || !looksValid(target, format)) {
             target.delete()
-            throw IOException("The downloaded file was empty.")
+            throw IOException("The downloaded file was not a valid ${format.name}.")
         }
         val now = clock.nowMs()
         bookDao.upsert(
@@ -125,6 +125,20 @@ class ArchiveDownloader(
         bytes >= 1024L * 1024L -> "%.1f MB".format(bytes / (1024.0 * 1024.0))
         bytes >= 1024L -> "%.1f KB".format(bytes / 1024.0)
         else -> "$bytes B"
+    }
+
+    private fun looksValid(file: File, format: ReaderFormat): Boolean {
+        val header = ByteArray(512)
+        val read = file.inputStream().use { it.read(header) }
+        if (read <= 0) return false
+        val text = String(header, 0, read, Charsets.ISO_8859_1).trimStart()
+        return when (format) {
+            ReaderFormat.EPUB, ReaderFormat.CBZ -> text.startsWith("PK")
+            ReaderFormat.PDF -> text.startsWith("%PDF")
+            ReaderFormat.TXT -> !text.startsWith("<!DOCTYPE", ignoreCase = true) &&
+                !text.startsWith("<html", ignoreCase = true)
+            else -> true
+        }
     }
 
     private fun fetch(url: String): String =
