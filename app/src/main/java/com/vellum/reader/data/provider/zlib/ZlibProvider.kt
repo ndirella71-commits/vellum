@@ -18,12 +18,19 @@ import org.json.JSONObject
  * the user's higher quota; an expired session is cleared and the request retried anonymously.
  * Login itself is handled by ZlibAuthRepository; this class never calls /eapi/user/login.
  */
+/** URL plus headers (e.g. anonymous challenge cookies) needed to fetch a download link. */
+data class ZlibDownloadRequest(
+    val url: String,
+    val headers: Map<String, String> = emptyMap(),
+)
+
 class ZlibProvider(
     private val store: ZlibSessionStore,
     private val transport: HttpTransport,
     private val prober: DomainProber,
     private val appUserIdProvider: suspend () -> String,
     private val anonymousQuota: ZlibAnonymousQuota? = null,
+    private val web: ZlibWeb? = null,
     private val clock: TimeProvider = TimeProvider.Default,
 ) : BookProvider {
 
@@ -39,7 +46,41 @@ class ZlibProvider(
         yearFrom: Int?,
         yearTo: Int?,
         order: String?,
-    ): List<Book> = withDomain { session, domain ->
+    ): List<Book> {
+        val session = loadSession()
+        if (session == null && web != null) {
+            val scraped = runCatching {
+                web.search(ZlibConstants.WEB_DOMAIN_CANDIDATES, query, page, limit)
+            }.getOrNull()
+            if (scraped != null) return scraped
+        }
+        return try {
+            withDomain { active, domain ->
+                eapiSearch(active, domain, query, page, limit, languages, extensions, yearFrom, yearTo, order)
+            }
+        } catch (e: Exception) {
+            if (web != null && (e is ZlibAuthException || e is ZlibProtocolException || e is ZlibNetworkException)) {
+                runCatching {
+                    web.search(ZlibConstants.WEB_DOMAIN_CANDIDATES, query, page, limit)
+                }.getOrNull() ?: emptyList()
+            } else {
+                throw e
+            }
+        }
+    }
+
+    private suspend fun eapiSearch(
+        session: ZlibSession?,
+        domain: String,
+        query: String,
+        page: Int,
+        limit: Int,
+        languages: List<String>,
+        extensions: List<String>,
+        yearFrom: Int?,
+        yearTo: Int?,
+        order: String?,
+    ): List<Book> {
         val clampedLimit = limit.coerceIn(1, ZlibConstants.SEARCH_LIMIT_MAX)
         val form = buildList {
             add(ZlibConstants.FIELD_MESSAGE to query)
@@ -76,23 +117,37 @@ class ZlibProvider(
         parseBooks(response.body)
     }
 
-    override suspend fun details(id: String, hash: String?): BookDetails = withDomain { session, domain ->
-        val path = ZlibConstants.PATH_BOOK
-            .replace("{id}", id)
-            .replace("{hash}", hash.orEmpty())
-        val body = getJson(session, domain, path)
-        val root = runCatching { JSONObject(body) }.getOrNull()
-            ?: throw ZlibProtocolException("Malformed Z-Library book response")
-        val bookJson = root.optJSONObject("book") ?: root
-        val book = mapBook(bookJson)
-        BookDetails(
-            book = book,
-            description = bookJson.optString("description").takeIf { it.isNotBlank() },
-            publisher = bookJson.optString("publisher").takeIf { it.isNotBlank() },
-            isbn = bookJson.optString("isbn").takeIf { it.isNotBlank() },
-            pages = bookJson.optString("pages").toIntOrNull(),
-            subjects = parseStringArray(bookJson.optJSONArray("categories")),
-        )
+    override suspend fun details(id: String, hash: String?): BookDetails {
+        val session = loadSession()
+        if (session == null && web != null) {
+            web.details(ZlibConstants.WEB_DOMAIN_CANDIDATES, id, hash.orEmpty())?.let { return it }
+        }
+        return try {
+            withDomain { active, domain ->
+                val path = ZlibConstants.PATH_BOOK
+                    .replace("{id}", id)
+                    .replace("{hash}", hash.orEmpty())
+                val body = getJson(active, domain, path)
+                val root = runCatching { JSONObject(body) }.getOrNull()
+                    ?: throw ZlibProtocolException("Malformed Z-Library book response")
+                val bookJson = root.optJSONObject("book") ?: root
+                val book = mapBook(bookJson)
+                BookDetails(
+                    book = book,
+                    description = bookJson.optString("description").takeIf { it.isNotBlank() },
+                    publisher = bookJson.optString("publisher").takeIf { it.isNotBlank() },
+                    isbn = bookJson.optString("isbn").takeIf { it.isNotBlank() },
+                    pages = bookJson.optString("pages").toIntOrNull(),
+                    subjects = parseStringArray(bookJson.optJSONArray("categories")),
+                )
+            }
+        } catch (e: Exception) {
+            if (web != null && (e is ZlibAuthException || e is ZlibProtocolException || e is ZlibNetworkException)) {
+                web.details(ZlibConstants.WEB_DOMAIN_CANDIDATES, id, hash.orEmpty()) ?: throw e
+            } else {
+                throw e
+            }
+        }
     }
 
     override suspend fun quota(): Quota {
@@ -128,11 +183,25 @@ class ZlibProvider(
      * signed in, or anonymously against the free daily allowance. The caller must fetch it
      * immediately from this device; it is never cached, persisted, or sent to a backend.
      */
-    override suspend fun downloadUrl(id: String, hash: String): String {
+    override suspend fun downloadUrl(id: String, hash: String): String = downloadRequest(id, hash).url
+
+    /**
+     * Resolves a download URL plus any headers needed to fetch it. Signed-in users go through
+     * the EAPI /file endpoint; anonymous users resolve the website's /dl link with the solved
+     * challenge cookies attached.
+     */
+    suspend fun downloadRequest(id: String, hash: String): ZlibDownloadRequest {
         val quota = quota()
         if (!QuotaPolicy.canDownload(quota)) throw ZlibQuotaExceededException()
 
         val session = loadSession()
+        if (session == null && web != null) {
+            val target = web.downloadTarget(ZlibConstants.WEB_DOMAIN_CANDIDATES, hash)
+                ?: throw ZlibProtocolException(
+                    "Could not find a download link for this book. Sign in or use Read externally.",
+                )
+            return ZlibDownloadRequest(target.first, target.second)
+        }
         return withDomain { active, domain ->
             // /file goes to the personal domain when known; accounts without one fall back to the
             // healthy public host. Anonymous requests always use the healthy public host.
@@ -160,9 +229,13 @@ class ZlibProvider(
                     "Z-Library did not return a download link. Add your personal domain in Profile if downloads keep failing.",
                 )
             active?.let { touchValidated(it) }
-            link
+            ZlibDownloadRequest(link)
         }
     }
+
+    /** In-app online-reader URL for anonymous "Read externally" (minted WebReader, no browser). */
+    suspend fun anonymousReaderUrl(id: String, hash: String): String? =
+        web?.readerUrl(ZlibConstants.WEB_DOMAIN_CANDIDATES, hash)
 
     override suspend fun coverUrl(book: Book): String? = book.coverUrl
 

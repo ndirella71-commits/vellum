@@ -47,6 +47,7 @@ import com.vellum.reader.ui.components.GoldButton
 import com.vellum.reader.ui.components.QuotaBadge
 import com.vellum.reader.ui.theme.VellumColors
 import com.vellum.reader.ui.theme.VellumSpacing
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /** Native Z-Library book detail over GET /eapi/book/{id}/{hash}. Pure Compose. */
@@ -57,6 +58,7 @@ fun ZlibBookDetailScreen(
     onBack: () -> Unit,
     onOpenReader: (String) -> Unit,
     onOpenLogin: () -> Unit,
+    onOpenWebReader: (String, String, String?) -> Unit,
 ) {
     val viewModel: ZlibBookDetailViewModel = viewModel(
         key = "zlib-book-$bookId",
@@ -77,7 +79,14 @@ fun ZlibBookDetailScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) {
-        viewModel.openReader.collect { book -> onOpenReader(book) }
+        launch {
+            viewModel.openReader.collect { book -> onOpenReader(book) }
+        }
+        launch {
+            viewModel.openWebReader.collect { target ->
+                onOpenWebReader(target.url, target.title, target.bookId)
+            }
+        }
     }
 
     Column(
@@ -354,7 +363,7 @@ fun ZlibBookDetailScreen(
                 if (state.localFile == null) {
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "Read externally opens this book inside Vellum's own reader without saving it to your library or the Vellum folder. It still uses one download from today's Z-Library quota.",
+                        text = "Read externally opens this book inside Vellum's own in-app reader — Z-Library's online reader works without login, and signed-in downloads use the native reader. Nothing is saved to your library.",
                         style = MaterialTheme.typography.labelSmall,
                         color = VellumColors.Slate,
                     )

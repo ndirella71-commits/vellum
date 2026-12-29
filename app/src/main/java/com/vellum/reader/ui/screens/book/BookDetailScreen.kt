@@ -49,6 +49,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import kotlinx.coroutines.launch
 import com.vellum.reader.di.AppContainer
 import com.vellum.reader.domain.model.Book
 import com.vellum.reader.ui.components.BookCover
@@ -89,7 +90,14 @@ fun BookDetailScreen(
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) {
-        viewModel.openReader.collect { book -> onOpenReader(book) }
+        launch {
+            viewModel.openReader.collect { book -> onOpenReader(book) }
+        }
+        launch {
+            viewModel.openWebReader.collect { target ->
+                onOpenWebReader(target.url, target.title, target.bookId)
+            }
+        }
     }
     var showCreateCollection by remember { mutableStateOf(false) }
     var collectionName by remember { mutableStateOf("") }

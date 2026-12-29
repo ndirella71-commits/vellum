@@ -44,6 +44,7 @@ fun BookDetailRoute(
             onBack = onBack,
             onOpenReader = onOpenReader,
             onOpenLogin = onOpenZlibLogin,
+            onOpenWebReader = onOpenWebReader,
         )
     } else {
         BookDetailScreen(

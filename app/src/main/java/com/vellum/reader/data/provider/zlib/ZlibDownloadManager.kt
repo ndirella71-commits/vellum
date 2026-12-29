@@ -84,8 +84,8 @@ class ZlibDownloadManager(
             var lastFailure: DownloadResult.Failure? = null
 
             for (attempt in 0 until 2) {
-                val link = try {
-                    provider.downloadUrl(id, hash)
+                val request = try {
+                    provider.downloadRequest(id, hash)
                 } catch (e: ZlibQuotaExceededException) {
                     return@withContext DownloadResult.Failure(
                         ZlibConstants.QUOTA_EXHAUSTED_MESSAGE,
@@ -113,18 +113,18 @@ class ZlibDownloadManager(
                 val digest = MessageDigest.getInstance("SHA-256")
                 var copied = 0L
                 var expired = false
+                var refusedHtml = false
                 try {
-                    val request = Request.Builder()
-                        .url(link)
+                    val requestBuilder = Request.Builder()
+                        .url(request.url)
                         .header(ZlibConstants.HEADER_USER_AGENT, ZlibConstants.USER_AGENT_MOBILE)
-                        .get()
-                        .build()
+                    request.headers.forEach { (name, value) -> requestBuilder.header(name, value) }
                     httpClient.newBuilder()
                         .callTimeout(180, TimeUnit.SECONDS)
                         .connectTimeout(20, TimeUnit.SECONDS)
                         .readTimeout(180, TimeUnit.SECONDS)
                         .build()
-                        .newCall(request)
+                        .newCall(requestBuilder.get().build())
                         .execute()
                         .use { response ->
                             if (response.code == 404 || response.code == 403 || response.code == 410) {
@@ -132,6 +132,12 @@ class ZlibDownloadManager(
                                 return@use
                             }
                             if (!response.isSuccessful) throw IOException("Download failed (HTTP ${response.code}).")
+                            val contentType = response.header("Content-Type").orEmpty()
+                            val peek = response.peekBody(256).string().trimStart()
+                            if (contentType.contains("text/html", ignoreCase = true) || peek.startsWith("<")) {
+                                refusedHtml = true
+                                return@use
+                            }
                             val body = response.body ?: throw IOException("Empty download response.")
                             val total = body.contentLength().takeIf { it > 0L }
                             body.byteStream().use { input ->
@@ -158,6 +164,14 @@ class ZlibDownloadManager(
                     )
                 }
 
+                if (refusedHtml) {
+                    file.delete()
+                    return@withContext DownloadResult.Failure(
+                        "Z-Library refused the free download (daily limit reached or login required). Sign in for your personal quota or use Read externally.",
+                        needsLogin = true,
+                        retryable = false,
+                    )
+                }
                 if (expired) {
                     file.delete()
                     lastFailure = DownloadResult.Failure(

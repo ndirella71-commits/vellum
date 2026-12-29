@@ -31,6 +31,15 @@ object ZlibConstants {
         "https://z-lib.gs",
         "https://z-lib.fm",
     )
+    /** Domains used for anonymous HTML search/details when no EAPI session exists. */
+    val WEB_DOMAIN_CANDIDATES: List<String> = listOf(
+        "https://z-lib.help",
+        "https://z-lib.sk",
+        "https://z-library.ec",
+        "https://z-library.bz",
+        "https://z-lib.gs",
+        "https://z-lib.fm",
+    )
     val READER_DOMAIN_CANDIDATES: List<String> = listOf(
         "https://reader.z-lib.sk",
         "https://reader.z-library.ec",

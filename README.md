@@ -447,3 +447,14 @@ Workflow: `.github/workflows/android.yml`
 - **Reader zoom.** Both readers gained pinch-to-zoom (two-finger gesture) and a `− 100% +` control with a live percentage meter in the chrome (tap the percentage to reset). Text reader zoom rescales font/line-height and re-paginates after the gesture settles; PDF/CBZ zoom scales the page (1×–4×) with pan while zoomed and disables page swipe until reset to 100%.
 - **Reader layout no longer jumps when chrome hides.** The header and bottom controls are now overlays measured once; the page area keeps the same fixed padding whether the chrome is visible or auto-hidden, so pagination never reflows and the current line never jerks.
 - **Tests.** New `ZlibProviderAnonymousTest` (anonymous search/details/quota, expired session treated as anonymous, no remix headers sent); version 0.12.0.
+
+### 0.13.0 — anonymous Z-Library actually works (HTML fallback + native challenge solver)
+
+- **Why 0.12.0 failed without login:** the EAPI (`/eapi/book/search`) rejects anonymous requests with `{"success":0,"error":"Access denied"}`; the website itself serves anonymous search/details/reader pages as server-rendered HTML behind a small browser check. 0.13.0 implements that native path.
+- **New `ZlibWeb` (OkHttp + Jsoup, no WebView):**
+  - Solves the z-lib.help SHA-1 proof-of-work challenge (`a0_0x2a54` → find `i` where SHA1(token+i)[n1..n1+1] == 0xB0 0x0B, set `c_token`/`c_time`) and the z-library.bz jhash challenge (`get_jhash(code)` → set `__jhash_`/`__jua_`), keeping cookies in memory and following redirects manually.
+  - Scrapes `/s/{query}` `<z-bookcard>` results (id, hash, title, author, year, language, extension, size, cover, download token) into the same `zlib:{id}:{hash}` Book model.
+  - Scrapes `/book/{hash}` for details (title, authors, description, publisher, ISBN, pages, year, language, cover), the "Read Online" reader link (`a.reader-link`) and the download link (`a.dlButton`).
+- **Anonymous provider wiring:** when there is no active session, `ZlibProvider.search`/`details` use `ZlibWeb` (and fall back to it if EAPI fails with auth/protocol/network errors). `downloadRequest` resolves the anonymous `/dl` link with challenge cookies; `ZlibDownloadManager` sends those headers, refuses HTML "limit reached/login" pages as a clear failure instead of saving HTML as a book, and still works anonymously within the local 5/day allowance.
+- **Read externally without login:** Z-Library books (and Z-Library matches found for other providers) now open Z-Library's online reader link inside Vellum's own in-app `WebReaderScreen` (minted reader with Save, Like and page bookmarks; no external browser). Downloaded books still open in the native reader by default.
+- **Tests:** existing 53 unit tests kept; version 0.13.0.

@@ -17,6 +17,7 @@ import com.vellum.reader.domain.model.BookDetails
 import com.vellum.reader.domain.model.Collection
 import com.vellum.reader.domain.model.ImportedFile
 import com.vellum.reader.domain.model.Quota
+import com.vellum.reader.domain.model.WebReaderTarget
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -57,6 +58,9 @@ class BookDetailViewModel(
 
     private val _openReader = MutableSharedFlow<String>(extraBufferCapacity = 1)
     val openReader: SharedFlow<String> = _openReader.asSharedFlow()
+
+    private val _openWebReader = MutableSharedFlow<WebReaderTarget>(extraBufferCapacity = 1)
+    val openWebReader: SharedFlow<WebReaderTarget> = _openWebReader.asSharedFlow()
 
     init {
         viewModelScope.launch {
@@ -184,7 +188,19 @@ class BookDetailViewModel(
                         _openReader.tryEmit(match.id)
                         return@launch
                     }
-                    is DownloadResult.Failure -> Unit // fall through to the provider reader
+                    is DownloadResult.Failure -> {
+                        // Anonymous/free path: open Z-Library's online reader inside Vellum's
+                        // own in-app reader (no browser hand-off, bookmarks/save/like work).
+                        val parts = ZlibDownloadManager.splitSourceId(match.sourceId)
+                        val readerUrl = parts?.let { (id, hash) ->
+                            runCatching { zlibProvider.anonymousReaderUrl(id, hash) }.getOrNull()
+                        }
+                        if (readerUrl != null) {
+                            _state.update { it.copy(readingExternally = false) }
+                            _openWebReader.tryEmit(WebReaderTarget(readerUrl, match.title, match.id))
+                            return@launch
+                        }
+                    }
                 }
             }
             _state.update { it.copy(readingExternally = false) }

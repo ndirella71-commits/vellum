@@ -38,6 +38,7 @@ import com.vellum.reader.data.provider.zlib.ZlibAuthRepository
 import com.vellum.reader.data.provider.zlib.ZlibDownloadCoordinator
 import com.vellum.reader.data.provider.zlib.ZlibProvider
 import com.vellum.reader.data.provider.zlib.ZlibSessionManager
+import com.vellum.reader.data.provider.zlib.ZlibWeb
 import com.vellum.reader.data.provider.zlib.ZlibSessionStore
 import com.vellum.reader.data.repository.DefaultInterestRepository
 import com.vellum.reader.data.repository.DefaultLibraryRepository
@@ -107,12 +108,15 @@ class AppContainer(context: Context) {
     val zlibSessionManager: ZlibSessionManager = ZlibSessionManager(zlibSessionStore) { localAppUserId }
     /** Local anonymous (no-login) Z-Library quota: 5 free downloads per UTC day. */
     val zlibAnonymousQuota: ZlibAnonymousQuota = ZlibAnonymousQuota(appContext, clock)
+    /** Native anonymous web client (solves site challenges, scrapes HTML; no WebView). */
+    val zlibWeb: ZlibWeb = ZlibWeb(httpClient)
     val zlibProvider: ZlibProvider = ZlibProvider(
         store = zlibSessionStore,
         transport = transport,
         prober = prober,
         appUserIdProvider = { localAppUserId },
         anonymousQuota = zlibAnonymousQuota,
+        web = zlibWeb,
         clock = clock,
     )
     val zlibAuthRepository: ZlibAuthRepository = ZlibAuthRepository(

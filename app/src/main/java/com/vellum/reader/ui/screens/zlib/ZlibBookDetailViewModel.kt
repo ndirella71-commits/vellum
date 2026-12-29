@@ -15,6 +15,7 @@ import com.vellum.reader.domain.model.Book
 import com.vellum.reader.domain.model.BookDetails
 import com.vellum.reader.domain.model.ImportedFile
 import com.vellum.reader.domain.model.Quota
+import com.vellum.reader.domain.model.WebReaderTarget
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -59,6 +60,9 @@ class ZlibBookDetailViewModel(
     /** Emits the book id when a download or external read is ready to open in the reader. */
     private val _openReader = MutableSharedFlow<String>(extraBufferCapacity = 1)
     val openReader: SharedFlow<String> = _openReader.asSharedFlow()
+
+    private val _openWebReader = MutableSharedFlow<WebReaderTarget>(extraBufferCapacity = 1)
+    val openWebReader: SharedFlow<WebReaderTarget> = _openWebReader.asSharedFlow()
 
     init {
         viewModelScope.launch {
@@ -188,6 +192,19 @@ class ZlibBookDetailViewModel(
             )
         }
         viewModelScope.launch {
+            val hasSession = zlibSessionManager.session.value?.let { !it.isExpired } == true
+            val parts = ZlibDownloadManager.splitSourceId(book.sourceId)
+            // Without a session, open Z-Library's online reader inside Vellum's in-app reader.
+            if (!hasSession) {
+                val readerUrl = parts?.let { (id, hash) ->
+                    runCatching { zlibProvider.anonymousReaderUrl(id, hash) }.getOrNull()
+                }
+                if (readerUrl != null) {
+                    _state.update { it.copy(readingExternally = false, downloadProgress = 1f) }
+                    _openWebReader.tryEmit(WebReaderTarget(readerUrl, book.title, bookId))
+                    return@launch
+                }
+            }
             val result = zlibDownloadManager.readToCache(book) { progress ->
                 _state.update { it.copy(downloadProgress = progress) }
             }
@@ -199,14 +216,30 @@ class ZlibBookDetailViewModel(
                     }
                     _openReader.tryEmit(bookId)
                 }
-                is DownloadResult.Failure -> _state.update {
-                    it.copy(
-                        readingExternally = false,
-                        downloadError = result.message,
-                        downloadNeedsLogin = result.needsLogin,
-                        downloadRetryable = result.retryable,
-                        lastFailedRead = true,
-                    )
+                is DownloadResult.Failure -> {
+                    val readerUrl = if (hasSession) {
+                        parts?.let { (id, hash) ->
+                            runCatching { zlibProvider.anonymousReaderUrl(id, hash) }.getOrNull()
+                        }
+                    } else {
+                        null
+                    }
+                    if (readerUrl != null) {
+                        _state.update {
+                            it.copy(readingExternally = false, downloadProgress = 1f, downloadError = null)
+                        }
+                        _openWebReader.tryEmit(WebReaderTarget(readerUrl, book.title, bookId))
+                    } else {
+                        _state.update {
+                            it.copy(
+                                readingExternally = false,
+                                downloadError = result.message,
+                                downloadNeedsLogin = result.needsLogin,
+                                downloadRetryable = result.retryable,
+                                lastFailedRead = true,
+                            )
+                        }
+                    }
                 }
             }
         }
