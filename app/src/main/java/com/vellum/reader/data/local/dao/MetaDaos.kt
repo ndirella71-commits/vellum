@@ -34,6 +34,9 @@ interface StatDao {
     @Query("SELECT * FROM reading_stats ORDER BY epochDay DESC LIMIT :days")
     fun observeRecent(days: Int = 30): Flow<List<ReadingStatEntity>>
 
+    @Query("SELECT * FROM reading_stats ORDER BY epochDay DESC")
+    suspend fun getAll(): List<ReadingStatEntity>
+
     @Query("SELECT COALESCE(SUM(minutesRead), 0) FROM reading_stats")
     fun observeTotalMinutes(): Flow<Int>
 
@@ -48,6 +51,9 @@ interface SearchHistoryDao {
 
     @Query("SELECT * FROM search_history ORDER BY searchedAt DESC LIMIT :limit")
     fun observeRecent(limit: Int = 20): Flow<List<SearchHistoryEntity>>
+
+    @Query("SELECT * FROM search_history ORDER BY searchedAt DESC")
+    suspend fun getAll(): List<SearchHistoryEntity>
 
     @Query("DELETE FROM search_history WHERE id = :id")
     suspend fun delete(id: Long)

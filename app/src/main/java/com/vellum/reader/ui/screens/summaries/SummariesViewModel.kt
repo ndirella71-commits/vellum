@@ -124,10 +124,10 @@ class SummariesViewModel(
             refreshing.value = true
             val zlibConnected = zlibSessionManager.session.value?.let { !it.isExpired } ?: false
             val providerIds = buildList {
+                if (zlibConnected) add("zlib")
                 add("google_books")
                 add("open_library")
                 add("internet_archive")
-                if (zlibConnected) add("zlib")
             }
             for (query in FEED_QUERIES) {
                 runCatching { bookSearchRepository.searchOutcome(query, providerIds, page = 1, limit = 15) }

@@ -5,6 +5,7 @@ import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Upsert
 import com.vellum.reader.data.local.entity.AuthorEntity
 import com.vellum.reader.data.local.entity.BookAuthorCrossRef
 import com.vellum.reader.data.local.entity.BookEditionEntity
@@ -62,11 +63,16 @@ interface BookDao {
     )
     fun observeBooksInCollection(collectionId: String): Flow<List<BookEntity>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    // @Upsert updates in place; REPLACE would DELETE+INSERT and cascade-delete imported_files,
+    // bookmarks, progress, likes and saved rows for the book.
+    @Upsert
     suspend fun upsert(book: BookEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertAll(books: List<BookEntity>)
+
+    @Query("SELECT * FROM books ORDER BY updatedAt DESC")
+    suspend fun getAll(): List<BookEntity>
 
     @Delete
     suspend fun delete(book: BookEntity)
@@ -85,6 +91,9 @@ interface AuthorDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertCrossRefs(refs: List<BookAuthorCrossRef>)
+
+    @Query("SELECT * FROM authors")
+    suspend fun getAll(): List<AuthorEntity>
 
     @Query(
         "SELECT a.* FROM authors a INNER JOIN book_authors ba ON a.id = ba.authorId " +
@@ -118,6 +127,9 @@ interface ImportedFileDao {
 
     @Query("SELECT * FROM imported_files ORDER BY importedAt DESC")
     fun observeAll(): Flow<List<ImportedFileEntity>>
+
+    @Query("SELECT * FROM imported_files ORDER BY importedAt DESC")
+    suspend fun getAll(): List<ImportedFileEntity>
 
     @Query("DELETE FROM imported_files WHERE id = :id")
     suspend fun deleteById(id: String)

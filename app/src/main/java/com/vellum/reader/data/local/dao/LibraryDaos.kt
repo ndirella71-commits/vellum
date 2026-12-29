@@ -29,6 +29,9 @@ interface ProgressDao {
     @Query("SELECT * FROM reading_progress ORDER BY updatedAt DESC")
     fun observeAll(): Flow<List<ReadingProgressEntity>>
 
+    @Query("SELECT * FROM reading_progress ORDER BY updatedAt DESC")
+    suspend fun getAll(): List<ReadingProgressEntity>
+
     @Query("DELETE FROM reading_progress WHERE bookId = :bookId")
     suspend fun delete(bookId: String)
 }
@@ -40,6 +43,12 @@ interface HistoryDao {
 
     @Query("SELECT * FROM reading_history ORDER BY openedAt DESC LIMIT :limit")
     fun observeRecent(limit: Int = 50): Flow<List<ReadingHistoryEntity>>
+
+    @Query("SELECT * FROM reading_history ORDER BY openedAt DESC")
+    suspend fun getAll(): List<ReadingHistoryEntity>
+
+    @Query("SELECT * FROM reading_history ORDER BY openedAt DESC")
+    fun observeAll(): Flow<List<ReadingHistoryEntity>>
 
     @Query("SELECT COALESCE(SUM(durationSeconds), 0) FROM reading_history")
     fun observeTotalSeconds(): Flow<Long>
@@ -58,6 +67,9 @@ interface LikeDao {
 
     @Query("SELECT bookId FROM likes")
     fun observeLikedBookIds(): Flow<List<String>>
+
+    @Query("SELECT * FROM likes")
+    suspend fun getAll(): List<LikeEntity>
 }
 
 @Dao
@@ -73,6 +85,9 @@ interface SavedBookDao {
 
     @Query("SELECT bookId FROM saved_books")
     fun observeSavedBookIds(): Flow<List<String>>
+
+    @Query("SELECT * FROM saved_books")
+    suspend fun getAll(): List<SavedBookEntity>
 }
 
 @Dao
@@ -82,6 +97,12 @@ interface BookmarkDao {
 
     @Query("SELECT * FROM bookmarks WHERE bookId = :bookId ORDER BY pageIndex ASC")
     fun observeForBook(bookId: String): Flow<List<BookmarkEntity>>
+
+    @Query("SELECT * FROM bookmarks ORDER BY bookId, pageIndex")
+    fun observeAll(): Flow<List<BookmarkEntity>>
+
+    @Query("SELECT * FROM bookmarks ORDER BY bookId, pageIndex")
+    suspend fun getAll(): List<BookmarkEntity>
 
     @Query("DELETE FROM bookmarks WHERE id = :id")
     suspend fun delete(id: Long)
@@ -100,6 +121,15 @@ interface CollectionDao {
 
     @Query("SELECT * FROM collections ORDER BY updatedAt DESC")
     fun observeAll(): Flow<List<CollectionEntity>>
+
+    @Query("SELECT * FROM collections")
+    suspend fun getAll(): List<CollectionEntity>
+
+    @Query("SELECT * FROM collection_books")
+    suspend fun getAllBooks(): List<CollectionBookCrossRef>
+
+    @Query("SELECT * FROM collection_books")
+    fun observeAllBooks(): Flow<List<CollectionBookCrossRef>>
 
     @Query("SELECT * FROM collections WHERE id = :id")
     suspend fun get(id: String): CollectionEntity?
@@ -135,6 +165,9 @@ interface SummaryDao {
 
     @Query("SELECT * FROM saved_summaries ORDER BY savedAt DESC")
     fun observeAll(): Flow<List<SavedSummaryEntity>>
+
+    @Query("SELECT * FROM saved_summaries")
+    suspend fun getAllSaved(): List<SavedSummaryEntity>
 
     @Query("SELECT * FROM saved_summaries WHERE id = :id")
     suspend fun get(id: String): SavedSummaryEntity?

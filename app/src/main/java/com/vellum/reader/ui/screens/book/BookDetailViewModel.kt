@@ -122,10 +122,10 @@ class BookDetailViewModel(
     }
 
     /**
-     * Resolves the book to local content (Z-Library download, Internet Archive file, or an
-     * archive lookup for Google Books / Open Library records) and hands the book id to the reader.
+     * Separate Download action: resolves the book to a local file (Internet Archive, Z-Library
+     * fallback for Google Books/Open Library) without opening the reader.
      */
-    fun openOrDownload(onReady: (String) -> Unit) {
+    fun download() {
         val book = _state.value.book ?: return
         if (_state.value.downloading) return
         _state.update { it.copy(downloading = true, message = null, needsLogin = false) }
@@ -133,8 +133,9 @@ class BookDetailViewModel(
             when (val result = contentService.ensureLocal(book)) {
                 is ContentResult.Ready -> {
                     refreshLocalFile()
-                    _state.update { it.copy(downloading = false) }
-                    onReady(result.bookId)
+                    _state.update {
+                        it.copy(downloading = false, message = "Downloaded. Ready to read in Vellum.")
+                    }
                 }
                 is ContentResult.NeedsLogin -> {
                     _state.update {

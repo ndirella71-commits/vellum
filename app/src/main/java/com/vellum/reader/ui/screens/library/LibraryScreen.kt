@@ -42,6 +42,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -85,6 +86,7 @@ fun LibraryScreen(
     container: AppContainer,
     onOpenBook: (String) -> Unit,
     onOpenCollection: (String) -> Unit,
+    reselectSignal: Int = 0,
 ) {
     val viewModel: LibraryViewModel = viewModel(
         factory = viewModelFactory {
@@ -124,6 +126,12 @@ fun LibraryScreen(
     }
 
     val listState = rememberLazyListState()
+    LaunchedEffect(reselectSignal) {
+        if (reselectSignal > 0) {
+            filter = LibraryFilter.All
+            listState.scrollToItem(0)
+        }
+    }
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),

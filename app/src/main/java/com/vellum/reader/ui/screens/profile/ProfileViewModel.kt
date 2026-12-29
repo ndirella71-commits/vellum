@@ -10,6 +10,9 @@ import com.vellum.reader.data.provider.zlib.ZlibSessionManager
 import com.vellum.reader.data.repository.LibraryRepository
 import com.vellum.reader.data.repository.PreferencesRepository
 import com.vellum.reader.data.repository.StatsRepository
+import com.vellum.reader.data.repository.SummaryRepository
+import com.vellum.reader.data.repository.SummarySeed
+import com.vellum.reader.data.vault.VellumVault
 import com.vellum.reader.data.sync.AuthRepository
 import com.vellum.reader.data.sync.AuthUser
 import com.vellum.reader.data.sync.ReminderWorker
@@ -61,6 +64,8 @@ class ProfileViewModel(
     private val syncRepository: SyncRepository,
     private val searchRepository: BookSearchRepository,
     private val supabaseConfig: SupabaseConfig,
+    private val vault: VellumVault,
+    private val summaryRepository: SummaryRepository,
 ) : ViewModel() {
 
     private val message = MutableStateFlow<String?>(null)
@@ -176,6 +181,16 @@ class ProfileViewModel(
         viewModelScope.launch {
             searchRepository.clearSearchHistory()
             message.value = "Search history cleared."
+        }
+    }
+
+    /** Explicit destructive action: wipes the Vellum folder and every library table. */
+    fun removeAllData() {
+        viewModelScope.launch {
+            runCatching { vault.removeAll() }
+            runCatching { zlibSessionManager.signOut() }
+            runCatching { summaryRepository.seedIfEmpty(SummarySeed.summaries) }
+            message.value = "All data removed: downloads, likes, saves, bookmarks and activity."
         }
     }
 

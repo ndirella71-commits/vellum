@@ -67,7 +67,8 @@ fun BookDetailScreen(
     bookId: String,
     onBack: () -> Unit,
     onOpenReader: (String) -> Unit,
-    onOpenWebReader: (String, String) -> Unit,
+    onOpenWebReader: (String, String, String?) -> Unit,
+    onOpenZlibLogin: () -> Unit,
 ) {
     val viewModel: BookDetailViewModel = viewModel(
         key = "book-$bookId",
@@ -263,28 +264,50 @@ fun BookDetailScreen(
                     Spacer(Modifier.height(12.dp))
                 }
 
-                if (state.localFile != null) {
-                    GoldButton(
-                        text = "Read",
-                        onClick = { onOpenReader(bookId) },
-                        modifier = Modifier.fillMaxWidth(),
+                val readUrl = state.details?.book?.readUrl ?: book.readUrl
+                val canReadLocally = state.localFile != null
+                GoldButton(
+                    text = if (canReadLocally) "Read" else "Read on ${sourceLabel(book.source)}",
+                    onClick = {
+                        if (canReadLocally) {
+                            onOpenReader(bookId)
+                        } else if (!readUrl.isNullOrBlank()) {
+                            onOpenWebReader(readUrl, book.title, book.id)
+                        }
+                    },
+                    enabled = canReadLocally || !readUrl.isNullOrBlank(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (!canReadLocally) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = if (!readUrl.isNullOrBlank()) {
+                            "Not downloaded — opens the provider's reader. Save and like still work there."
+                        } else {
+                            "Not downloaded and this provider has no web reader. Download it to read in Vellum."
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = VellumColors.Slate,
                     )
-                    Spacer(Modifier.height(10.dp))
-                } else if (book.source != "local") {
-                    GoldButton(
-                        text = if (state.downloading) "Preparing…" else "Download & Read",
-                        onClick = { viewModel.openOrDownload { onOpenReader(it) } },
-                        enabled = !state.downloading,
+                }
+                Spacer(Modifier.height(10.dp))
+                if (book.source != "local") {
+                    GhostButton(
+                        text = when {
+                            state.downloading -> "Downloading…"
+                            canReadLocally -> "Downloaded"
+                            else -> "Download"
+                        },
+                        onClick = viewModel::download,
+                        enabled = !state.downloading && !canReadLocally,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(10.dp))
                 }
-
-                val readUrl = state.details?.book?.readUrl ?: book.readUrl
-                if (book.source != "zlib" && book.source != "local" && !readUrl.isNullOrBlank()) {
+                if (state.needsLogin) {
                     GhostButton(
-                        text = "Open web preview",
-                        onClick = { onOpenWebReader(readUrl, book.title) },
+                        text = "Sign in to Z-Library",
+                        onClick = onOpenZlibLogin,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(10.dp))

@@ -43,6 +43,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -75,7 +76,8 @@ import kotlin.math.roundToInt
 fun ProfileScreen(
     container: AppContainer,
     onOpenZlibLogin: () -> Unit,
-    onOpenZlibHome: () -> Unit,
+    onOpenDiscover: () -> Unit,
+    reselectSignal: Int = 0,
 ) {
     val context = LocalContext.current
     val viewModel: ProfileViewModel = viewModel(
@@ -91,6 +93,8 @@ fun ProfileScreen(
                     syncRepository = container.syncRepository,
                     searchRepository = container.bookSearchRepository,
                     supabaseConfig = container.supabaseConfig,
+                    vault = container.vellumVault,
+                    summaryRepository = container.summaryRepository,
                 )
             }
         },
@@ -99,9 +103,15 @@ fun ProfileScreen(
     var showGoalDialog by remember { mutableStateOf(false) }
     var goalDraft by remember { mutableStateOf(30f) }
     var showDomainDialog by remember { mutableStateOf(false) }
+    var showRemoveAllDialog by remember { mutableStateOf(false) }
     var domainInput by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    val scrollState = rememberScrollState()
+
+    LaunchedEffect(reselectSignal) {
+        if (reselectSignal > 0) scrollState.animateScrollTo(0)
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -116,7 +126,7 @@ fun ProfileScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
             .padding(horizontal = VellumSpacing.screenHorizontal),
     ) {
         Spacer(Modifier.height(12.dp))
@@ -283,8 +293,8 @@ fun ProfileScreen(
                 )
                 Spacer(Modifier.height(8.dp))
                 GhostButton(
-                    text = "Search Z-Library",
-                    onClick = onOpenZlibHome,
+                    text = "Search books",
+                    onClick = onOpenDiscover,
                     modifier = Modifier.fillMaxWidth(),
                 )
             } else {
@@ -351,8 +361,8 @@ fun ProfileScreen(
                 }
                 Spacer(Modifier.height(8.dp))
                 GhostButton(
-                    text = "Search Z-Library",
-                    onClick = onOpenZlibHome,
+                    text = "Search books",
+                    onClick = onOpenDiscover,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -457,10 +467,27 @@ fun ProfileScreen(
                 trailing = state.importedCount.toString(),
             )
             SettingRow(
+                icon = Icons.Outlined.Storage,
+                title = "Vellum folder",
+                trailing = "/storage/emulated/0/Vellum",
+            )
+            SettingRow(
                 icon = Icons.Outlined.DeleteSweep,
                 title = "Clear search history",
                 trailing = "Clear",
                 onClick = viewModel::clearSearchHistory,
+            )
+            Spacer(Modifier.height(6.dp))
+            GhostButton(
+                text = "Remove all data",
+                onClick = { showRemoveAllDialog = true },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text(
+                text = "Deletes downloaded books, likes, saves, bookmarks, reading progress and activity from this device and from the Vellum folder. Nothing is removed until you confirm here.",
+                style = MaterialTheme.typography.labelSmall,
+                color = VellumColors.Slate,
+                modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
             )
         }
 
@@ -519,6 +546,38 @@ fun ProfileScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showGoalDialog = false }) {
+                    Text("Cancel", color = VellumColors.Slate)
+                }
+            },
+        )
+    }
+
+    if (showRemoveAllDialog) {
+        AlertDialog(
+            onDismissRequest = { showRemoveAllDialog = false },
+            containerColor = VellumColors.SurfaceElevated,
+            title = {
+                Text("Remove all data", style = MaterialTheme.typography.titleLarge, color = VellumColors.Ivory)
+            },
+            text = {
+                Text(
+                    text = "This permanently deletes downloaded books, likes, saves, bookmarks, reading progress, collections and activity from this device and from /storage/emulated/0/Vellum. It also signs you out of Z-Library. This cannot be undone.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = VellumColors.IvoryMuted,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showRemoveAllDialog = false
+                        viewModel.removeAllData()
+                    },
+                ) {
+                    Text("Remove everything", color = VellumColors.Error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRemoveAllDialog = false }) {
                     Text("Cancel", color = VellumColors.Slate)
                 }
             },

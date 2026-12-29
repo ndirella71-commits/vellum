@@ -1,17 +1,36 @@
 package com.vellum.reader.ui.navigation
 
+import android.Manifest
+import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -34,7 +53,6 @@ import com.vellum.reader.ui.screens.search.SearchResultsScreen
 import com.vellum.reader.ui.screens.summaries.SummariesScreen
 import com.vellum.reader.ui.screens.summary.SummaryReaderScreen
 import com.vellum.reader.ui.screens.zlib.ZlibLoginScreen
-import com.vellum.reader.ui.screens.zlib.ZlibSearchScreen
 import com.vellum.reader.ui.theme.VellumColors
 
 @Composable
@@ -46,6 +64,10 @@ fun VellumApp(container: AppContainer) {
     val tabRoutes = remember { VellumDestination.entries.map { it.route }.toSet() }
     val showBottomBar = currentTabRoute == null || currentTabRoute in tabRoutes
 
+    // Re-tapping the active tab increments its signal so the tab resets/refreshes.
+    val tabReselect = remember { mutableStateMapOf<String, Int>() }
+    fun tabSignal(route: String): Int = tabReselect[route] ?: 0
+
     fun openBook(bookId: String) {
         navController.navigate("book/${Uri.encode(bookId)}")
     }
@@ -54,16 +76,54 @@ fun VellumApp(container: AppContainer) {
         navController.navigate("summary/${Uri.encode(summaryId)}")
     }
 
-    fun openWebReader(url: String, title: String) {
-        navController.navigate("web_reader?url=${Uri.encode(url)}&title=${Uri.encode(title)}")
+    fun openWebReader(url: String, title: String, bookId: String? = null) {
+        val bookArg = if (bookId.isNullOrBlank()) "" else "&bookId=${Uri.encode(bookId)}"
+        navController.navigate("web_reader?url=${Uri.encode(url)}&title=${Uri.encode(title)}$bookArg")
     }
 
     fun openReader(bookId: String) {
         navController.navigate("reader/${Uri.encode(bookId)}")
     }
 
-    fun openZlibHome(query: String = "") {
-        navController.navigate("zlib_home?query=${Uri.encode(query)}")
+    // Storage access for the persistent Vellum folder (/storage/emulated/0/Vellum).
+    val context = LocalContext.current
+    var hasVaultAccess by remember { mutableStateOf(container.vellumVault.hasAccess()) }
+    var storageDialogDismissed by remember { mutableStateOf(false) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val access = container.vellumVault.hasAccess()
+                if (access && !hasVaultAccess) container.onVaultAccessGranted()
+                hasVaultAccess = access
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val storagePermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        val access = container.vellumVault.hasAccess()
+        if (granted || access) container.onVaultAccessGranted()
+        hasVaultAccess = access
+    }
+
+    fun requestVaultAccess() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                Uri.parse("package:${context.packageName}"),
+            )
+            runCatching { context.startActivity(intent) }
+                .onFailure {
+                    runCatching {
+                        context.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                    }
+                }
+        } else {
+            storagePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        }
     }
 
     VellumBackground {
@@ -76,7 +136,14 @@ fun VellumApp(container: AppContainer) {
                     VellumBottomBar(
                         destinations = VellumDestination.entries,
                         currentRoute = currentTabRoute,
-                        onSelect = { destination -> navController.navigateToTab(destination) },
+                        onSelect = { destination ->
+                            if (destination.route == currentTabRoute) {
+                                tabReselect[destination.route] = tabSignal(destination.route) + 1
+                                navController.popBackStack(destination.route, inclusive = false)
+                            } else {
+                                navController.navigateToTab(destination)
+                            }
+                        },
                     )
                 }
             },
@@ -102,6 +169,7 @@ fun VellumApp(container: AppContainer) {
                         onOpenBook = ::openBook,
                         onOpenReader = { navController.navigate("reader/${Uri.encode(it)}") },
                         onOpenSummary = ::openSummary,
+                        reselectSignal = tabSignal(VellumDestination.Home.route),
                     )
                 }
                 composable(
@@ -120,7 +188,7 @@ fun VellumApp(container: AppContainer) {
                         onOpenBook = ::openBook,
                         onOpenSummary = ::openSummary,
                         onOpenSummaries = { navController.navigateToTab(VellumDestination.Summaries) },
-                        onOpenZlibHome = ::openZlibHome,
+                        reselectSignal = tabSignal(VellumDestination.Discover.route),
                     )
                 }
                 composable(VellumDestination.Library.route) {
@@ -128,6 +196,7 @@ fun VellumApp(container: AppContainer) {
                         container = container,
                         onOpenBook = ::openBook,
                         onOpenCollection = { navController.navigate("collection/${Uri.encode(it)}") },
+                        reselectSignal = tabSignal(VellumDestination.Library.route),
                     )
                 }
                 composable(VellumDestination.Summaries.route) {
@@ -137,15 +206,17 @@ fun VellumApp(container: AppContainer) {
                         onOpenDiscover = { navController.navigateToTab(VellumDestination.Discover) },
                         onSearchAuthor = { navController.navigate("search?query=${Uri.encode(it)}") },
                         onOpenReader = ::openReader,
-                        onOpenWebReader = ::openWebReader,
+                        onOpenWebReader = { url, title -> openWebReader(url, title, null) },
                         onOpenBook = ::openBook,
+                        reselectSignal = tabSignal(VellumDestination.Summaries.route),
                     )
                 }
                 composable(VellumDestination.Profile.route) {
                     ProfileScreen(
                         container = container,
                         onOpenZlibLogin = { navController.navigate("zlib_login") },
-                        onOpenZlibHome = { openZlibHome("") },
+                        onOpenDiscover = { navController.navigateToTab(VellumDestination.Discover) },
+                        reselectSignal = tabSignal(VellumDestination.Profile.route),
                     )
                 }
                 composable(
@@ -183,7 +254,7 @@ fun VellumApp(container: AppContainer) {
                         summaryId = summaryId,
                         onBack = { navController.popBackStack() },
                         onOpenReader = ::openReader,
-                        onOpenWebReader = ::openWebReader,
+                        onOpenWebReader = { url, title -> openWebReader(url, title, null) },
                         onOpenBook = ::openBook,
                     )
                 }
@@ -217,7 +288,7 @@ fun VellumApp(container: AppContainer) {
                     )
                 }
                 composable(
-                    route = "web_reader?url={url}&title={title}",
+                    route = "web_reader?url={url}&title={title}&bookId={bookId}",
                     arguments = listOf(
                         navArgument("url") {
                             type = NavType.StringType
@@ -227,48 +298,63 @@ fun VellumApp(container: AppContainer) {
                             type = NavType.StringType
                             defaultValue = ""
                         },
+                        navArgument("bookId") {
+                            type = NavType.StringType
+                            defaultValue = ""
+                        },
                     ),
                 ) { entry ->
                     val url = entry.arguments?.getString("url").orEmpty()
                     val title = entry.arguments?.getString("title").orEmpty()
+                    val bookId = entry.arguments?.getString("bookId").orEmpty().takeIf { it.isNotBlank() }
                     WebReaderScreen(
+                        container = container,
                         title = title,
                         url = url,
+                        bookId = bookId,
                         onBack = { navController.popBackStack() },
                     )
                 }
                 composable("zlib_login") {
                     ZlibLoginScreen(
                         container = container,
-                        onDone = {
-                            navController.navigate("zlib_home?query=") {
-                                popUpTo("zlib_login") { inclusive = true }
-                                launchSingleTop = true
-                            }
-                        },
+                        onDone = { navController.popBackStack() },
                         onCancel = { navController.popBackStack() },
-                    )
-                }
-                composable(
-                    route = "zlib_home?query={query}",
-                    arguments = listOf(
-                        navArgument("query") {
-                            type = NavType.StringType
-                            defaultValue = ""
-                        },
-                    ),
-                ) { entry ->
-                    val query = entry.arguments?.getString("query").orEmpty()
-                    ZlibSearchScreen(
-                        container = container,
-                        initialQuery = query,
-                        onOpenBook = ::openBook,
-                        onOpenLogin = { navController.navigate("zlib_login") },
-                        onBack = { navController.popBackStack() },
                     )
                 }
             }
         }
+    }
+
+    if (!hasVaultAccess && !storageDialogDismissed) {
+        AlertDialog(
+            onDismissRequest = { storageDialogDismissed = true },
+            containerColor = VellumColors.SurfaceElevated,
+            title = {
+                Text(
+                    text = "Keep your library in Vellum",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = VellumColors.Ivory,
+                )
+            },
+            text = {
+                Text(
+                    text = "Vellum keeps your downloaded books, bookmarks, likes, saves and reading activity in /storage/emulated/0/Vellum so they come back after clearing app data or reinstalling. Allow storage access to connect the Vellum folder.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = VellumColors.IvoryMuted,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { requestVaultAccess() }) {
+                    Text("Allow access", color = VellumColors.Gold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { storageDialogDismissed = true }) {
+                    Text("Not now", color = VellumColors.Slate)
+                }
+            },
+        )
     }
 }
 

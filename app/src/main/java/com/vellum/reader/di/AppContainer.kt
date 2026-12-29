@@ -60,6 +60,7 @@ import com.vellum.reader.data.sync.supabase.HttpSupabaseClient
 import com.vellum.reader.data.sync.supabase.NoopSupabaseClient
 import com.vellum.reader.data.sync.supabase.SupabaseClient
 import com.vellum.reader.data.sync.supabase.SupabaseConfig
+import com.vellum.reader.data.vault.VellumVault
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -91,6 +92,9 @@ class AppContainer(context: Context) {
         prefs.getString("app_user_id", null)
             ?: UUID.randomUUID().toString().also { prefs.edit().putString("app_user_id", it).apply() }
     }
+
+    /** Persistent machine-readable Vellum folder on shared storage (/sdcard/Vellum). */
+    val vellumVault: VellumVault = VellumVault(appContext, database, clock)
 
     private val httpClient = OkHttpClient()
     private val transport: HttpTransport = OkHttpTransport(httpClient)
@@ -124,16 +128,17 @@ class AppContainer(context: Context) {
         authorDao = database.authorDao(),
         importedFileDao = database.importedFileDao(),
         httpClient = httpClient,
+        vault = vellumVault,
         clock = clock,
     )
 
-    // Documented catalogue connectors + the approved Z-Library provider.
+    // Z-Library is the primary provider: its results come first, above Google Books/Open Library.
     private val providerHttp = ProviderHttpClient(httpClient)
     val googleBooksProvider = GoogleBooksProvider(providerHttp)
     val openLibraryProvider = OpenLibraryProvider(providerHttp)
     val internetArchiveProvider = InternetArchiveProvider(providerHttp)
     val providerRegistry: ProviderRegistry = ProviderRegistry(
-        listOf(googleBooksProvider, openLibraryProvider, internetArchiveProvider, zlibProvider),
+        listOf(zlibProvider, googleBooksProvider, openLibraryProvider, internetArchiveProvider),
     )
 
     val bookSearchRepository: BookSearchRepository = DefaultBookSearchRepository(
@@ -141,6 +146,7 @@ class AppContainer(context: Context) {
         bookDao = database.bookDao(),
         authorDao = database.authorDao(),
         searchHistoryDao = database.searchHistoryDao(),
+        vault = vellumVault,
         clock = clock,
     )
     val bookMetadataRepository: BookMetadataRepository = DefaultBookMetadataRepository(
@@ -148,6 +154,7 @@ class AppContainer(context: Context) {
         bookDao = database.bookDao(),
         authorDao = database.authorDao(),
         editionDao = database.editionDao(),
+        vault = vellumVault,
         clock = clock,
     )
     val bookCoverRepository: BookCoverRepository = DefaultBookCoverRepository(providerRegistry)
@@ -160,6 +167,7 @@ class AppContainer(context: Context) {
         client = httpClient,
         bookDao = database.bookDao(),
         importedFileDao = database.importedFileDao(),
+        vault = vellumVault,
         clock = clock,
     )
     val gutenbergDownloader: GutenbergDownloader = GutenbergDownloader(
@@ -167,6 +175,7 @@ class AppContainer(context: Context) {
         client = httpClient,
         bookDao = database.bookDao(),
         importedFileDao = database.importedFileDao(),
+        vault = vellumVault,
         clock = clock,
     )
     val bookContentService: BookContentService = BookContentService(
@@ -227,6 +236,17 @@ class AppContainer(context: Context) {
         }
         appScope.launch {
             zlibSessionManager.refresh()
+            summaryRepository.seedIfEmpty(SummarySeed.summaries)
+            if (vellumVault.hasAccess()) {
+                vellumVault.onAccessGranted()
+            }
+        }
+    }
+
+    /** Called from the storage-access dialog when permission is granted. */
+    fun onVaultAccessGranted() {
+        appScope.launch {
+            vellumVault.onAccessGranted()
             summaryRepository.seedIfEmpty(SummarySeed.summaries)
         }
     }

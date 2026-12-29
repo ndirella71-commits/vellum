@@ -6,6 +6,7 @@ import com.vellum.reader.data.local.dao.AuthorDao
 import com.vellum.reader.data.local.dao.BookDao
 import com.vellum.reader.data.local.dao.ImportedFileDao
 import com.vellum.reader.data.local.entity.ImportedFileEntity
+import com.vellum.reader.data.vault.VellumVault
 import com.vellum.reader.data.provider.toAuthorEntities
 import com.vellum.reader.data.provider.toAuthorRefs
 import com.vellum.reader.data.provider.toEntity
@@ -45,6 +46,7 @@ class ZlibDownloadManager(
     private val authorDao: AuthorDao,
     private val importedFileDao: ImportedFileDao,
     private val httpClient: OkHttpClient = OkHttpClient(),
+    private val vault: VellumVault? = null,
     private val clock: TimeProvider = TimeProvider.Default,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
@@ -85,7 +87,8 @@ class ZlibDownloadManager(
                     )
                 }
 
-                val file = File(booksDir, "${UUID.randomUUID()}.$extension")
+                val file = vault?.uniqueDownloadTarget(book.title, extension)
+                    ?: File(booksDir, "${UUID.randomUUID()}.$extension")
                 val digest = MessageDigest.getInstance("SHA-256")
                 var copied = 0L
                 var expired = false

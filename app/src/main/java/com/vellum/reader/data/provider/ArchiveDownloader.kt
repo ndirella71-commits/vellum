@@ -5,6 +5,7 @@ import com.vellum.reader.core.util.TimeProvider
 import com.vellum.reader.data.local.dao.BookDao
 import com.vellum.reader.data.local.dao.ImportedFileDao
 import com.vellum.reader.data.local.entity.ImportedFileEntity
+import com.vellum.reader.data.vault.VellumVault
 import com.vellum.reader.domain.model.Book
 import com.vellum.reader.domain.model.ReaderFormat
 import kotlinx.coroutines.Dispatchers
@@ -27,6 +28,7 @@ class ArchiveDownloader(
     private val client: OkHttpClient,
     private val bookDao: BookDao,
     private val importedFileDao: ImportedFileDao,
+    private val vault: VellumVault? = null,
     private val clock: TimeProvider = TimeProvider.Default,
 ) {
     suspend fun download(book: Book, identifier: String) = withContext(Dispatchers.IO) {
@@ -41,7 +43,8 @@ class ArchiveDownloader(
             .addPathSegments(name)
             .build()
         val dir = File(context.filesDir, "books").apply { mkdirs() }
-        val target = File(dir, "${UUID.randomUUID()}.${format.extension}")
+        val target = vault?.uniqueDownloadTarget(book.title, format.extension)
+            ?: File(dir, "${UUID.randomUUID()}.${format.extension}")
         try {
             client.newCall(Request.Builder().url(url).build()).execute().use { response ->
                 val body = response.body

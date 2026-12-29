@@ -76,7 +76,7 @@ fun DiscoverScreen(
     onOpenBook: (String) -> Unit,
     onOpenSummary: (String) -> Unit,
     onOpenSummaries: () -> Unit,
-    onOpenZlibHome: (String) -> Unit,
+    reselectSignal: Int = 0,
 ) {
     val viewModel: DiscoverViewModel = viewModel(
         factory = viewModelFactory {
@@ -97,6 +97,13 @@ fun DiscoverScreen(
     }
 
     val listState = rememberLazyListState()
+    LaunchedEffect(reselectSignal) {
+        if (reselectSignal > 0) {
+            viewModel.clearSearch()
+            viewModel.selectMode(DiscoverMode.ForYou)
+            listState.scrollToItem(0)
+        }
+    }
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
@@ -213,44 +220,6 @@ fun DiscoverScreen(
                     onAction = viewModel::clearSearch,
                 )
             }
-            item {
-                GlassCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = VellumShapes.medium,
-                    contentPadding = PaddingValues(12.dp),
-                    onClick = { onOpenZlibHome(state.searchedQuery) },
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.MenuBook,
-                            contentDescription = null,
-                            tint = VellumColors.Gold,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Search Z-Library",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = VellumColors.Ivory,
-                            )
-                            Text(
-                                text = "Search Z-Library in-app and read in the native reader",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = VellumColors.Slate,
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.Outlined.ChevronRight,
-                            contentDescription = null,
-                            tint = VellumColors.Gold,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
-            }
             if (state.loading) {
                 item { LoadingRow() }
             }
@@ -307,44 +276,6 @@ fun DiscoverScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = VellumColors.Slate,
                             )
-                        }
-                    }
-                    item {
-                        GlassCard(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = VellumShapes.medium,
-                            contentPadding = PaddingValues(12.dp),
-                            onClick = { onOpenZlibHome("") },
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.MenuBook,
-                                    contentDescription = null,
-                                    tint = VellumColors.Gold,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Z-Library",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = VellumColors.Ivory,
-                                    )
-                                    Text(
-                                        text = "Search Z-Library in-app and read in the native reader",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = VellumColors.Slate,
-                                    )
-                                }
-                                Icon(
-                                    imageVector = Icons.Outlined.ChevronRight,
-                                    contentDescription = null,
-                                    tint = VellumColors.Gold,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
                         }
                     }
                     item {

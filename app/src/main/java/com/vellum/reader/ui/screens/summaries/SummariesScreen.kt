@@ -91,6 +91,7 @@ fun SummariesScreen(
     onOpenReader: (String) -> Unit,
     onOpenWebReader: (String, String) -> Unit,
     onOpenBook: (String) -> Unit,
+    reselectSignal: Int = 0,
 ) {
     val viewModel: SummariesViewModel = viewModel(
         factory = viewModelFactory {
@@ -201,6 +202,13 @@ fun SummariesScreen(
         }
 
         Spacer(Modifier.height(10.dp))
+        val bookPager = rememberPagerState(pageCount = { state.summaries.size })
+        LaunchedEffect(reselectSignal) {
+            if (reselectSignal > 0) {
+                viewModel.refresh()
+                bookPager.scrollToPage(0)
+            }
+        }
         if (state.loading) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text("Loading summaries…", color = VellumColors.Slate)
@@ -212,7 +220,6 @@ fun SummariesScreen(
                 message = "The summary library is being prepared.",
             )
         } else {
-            val bookPager = rememberPagerState(pageCount = { state.summaries.size })
             LaunchedEffect(state.summaries) {
                 if (state.summaries.isNotEmpty() && bookPager.currentPage >= state.summaries.size) {
                     bookPager.scrollToPage(0)

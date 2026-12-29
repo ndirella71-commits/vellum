@@ -411,3 +411,20 @@ Workflow: `.github/workflows/android.yml`
 - **Manifest.** Added `FOREGROUND_SERVICE` and `FOREGROUND_SERVICE_DATA_SYNC` permissions and the `ZlibDownloadService` declaration.
 - **Tests.** New `ZlibAuthRepositoryTest` (form login, Set-Cookie fallback, personal domain from response/profile, invalid credentials, rate limit, challenge HTML/403, 2FA code field, network error, blank credentials, personal-domain step, domain helpers); `ZlibSessionTest` updated for `ZlibDomains`.
 - Version 0.9.0.
+
+### 0.10.0 — Vellum folder, unified reader, Z-Library as the primary provider
+
+- **Fixed disappearing downloads.** `BookDao.upsert`/`upsertAll` now use Room `@Upsert` instead of `REPLACE` (which deleted the row and cascade-deleted `imported_files`, bookmarks, progress, likes and saves). Provider metadata/search refreshes merge `locallyImported`, `readUrl` and `createdAt` instead of overwriting them, and the Z-Library detail screen no longer replaces the Room-backed book with a fresh provider record. Downloaded books stay in Home, Library and the detail screen.
+- **Persistent Vellum folder (`/storage/emulated/0/Vellum`).** New `VellumVault` mirrors the library and all activity to machine-readable JSON:
+  - `library.json` — every downloaded, saved, liked, reading, bookmarked or shelved book with provider id (`source`, `sourceId`), metadata, local file reference (`localFile`), format/size/sha and `rawFile`.
+  - `activity.json` — likes, saves, bookmarks, reading progress, reading history, collections, saved summaries, search history and reading stats.
+  - `raw/<bookId>.json` — raw provider payloads (Z-Library EAPI book JSON) so a saved book can be fetched again by id.
+  - Downloaded files land directly in the `Vellum/` root folder (Z-Library, Internet Archive and Gutenberg downloads), named after the book.
+  - On fresh install or cleared app data, `VellumVault.restoreIfNeeded()` rebuilds Room from the folder; nothing is deleted unless the user taps **Profile → Remove all data** (which wipes the folder and every library table and signs out of Z-Library).
+  - On launch without storage access, a native dialog asks to connect the folder: `MANAGE_EXTERNAL_STORAGE` (All files access) on Android 11+, `WRITE_EXTERNAL_STORAGE` + `requestLegacyExternalStorage` on Android 10. Dismissing ("Not now") keeps the app usable with internal storage.
+- **Z-Library is the primary provider, not a separate section.** The dedicated Z-Library search screen/card was removed. Discover's main search includes Z-Library results first (above Google Books, Open Library and Internet Archive) when signed in; the provider registry order and Summaries feed queries do the same. Profile's "Search books" opens Discover. The native login screen and native Z-Library book detail/download flow remain.
+- **One unified reader UI.** PDF/CBZ page reader now uses the same chrome as the text reader: header with cover/title/author, Save, Contents/More, page controls (Prev / Page X/Y / Next / Bookmark / Bookmarks), progress slider with percent and position, and the bottom Font / Theme / Spacing / Text size / Layout toolbar with the settings sheet.
+- **Auto-hiding reader chrome.** Header, page controls, progress and toolbar hide after ~3.5 s of inactivity and toggle with a single tap on the page (both text and PDF/CBZ readers).
+- **Separate Read and Download.** Book detail screens show **Read** (native reader when downloaded, otherwise the provider's reader when a preview URL exists) and a separate **Download** button. Non-downloaded provider previews open in `WebReaderScreen`, which now has working Save and Like buttons tied to the same book record.
+- **Tab re-press.** Tapping the active bottom tab resets/refreshes it: Discover clears the search and returns to the main feed; Summaries refreshes the feed and scrolls to the top; Library resets the filter; Home and Profile scroll to the top.
+- **Tests.** New `VaultCodecTest` (library JSON round-trip, optional fields, malformed input); version 0.10.0.

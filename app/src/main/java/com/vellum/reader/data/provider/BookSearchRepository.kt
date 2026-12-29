@@ -5,6 +5,7 @@ import com.vellum.reader.data.local.dao.AuthorDao
 import com.vellum.reader.data.local.dao.BookDao
 import com.vellum.reader.data.local.dao.SearchHistoryDao
 import com.vellum.reader.data.local.entity.SearchHistoryEntity
+import com.vellum.reader.data.vault.VellumVault
 import com.vellum.reader.domain.model.Book
 import com.vellum.reader.domain.model.SearchHistoryEntry
 import kotlinx.coroutines.flow.Flow
@@ -48,6 +49,7 @@ class DefaultBookSearchRepository(
     private val bookDao: BookDao,
     private val authorDao: AuthorDao,
     private val searchHistoryDao: SearchHistoryDao,
+    private val vault: VellumVault? = null,
     private val clock: TimeProvider = TimeProvider.Default,
 ) : BookSearchRepository {
 
@@ -107,8 +109,26 @@ class DefaultBookSearchRepository(
     override suspend fun cache(books: List<Book>) {
         if (books.isEmpty()) return
         val now = clock.nowMs()
-        bookDao.upsertAll(books.map { it.toEntity(now) })
+        // Preserve local flags (locallyImported/readUrl/createdAt) when a search result refreshes
+        // a book the user already downloaded or opened.
+        val entities = books.map { book ->
+            val entity = book.toEntity(now)
+            val existing = bookDao.getById(book.id)
+            if (existing == null) {
+                entity
+            } else {
+                entity.copy(
+                    locallyImported = existing.locallyImported || entity.locallyImported,
+                    readUrl = entity.readUrl ?: existing.readUrl,
+                    sourceUrl = entity.sourceUrl ?: existing.sourceUrl,
+                    createdAt = existing.createdAt,
+                    updatedAt = now,
+                )
+            }
+        }
+        bookDao.upsertAll(entities)
         authorDao.upsertAll(books.flatMap { it.toAuthorEntities() })
         authorDao.upsertCrossRefs(books.flatMap { it.toAuthorRefs() })
+        vault?.let { store -> books.forEach { book -> store.saveRawPayload(book) } }
     }
 }

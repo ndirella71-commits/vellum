@@ -5,6 +5,7 @@ import com.vellum.reader.core.util.TimeProvider
 import com.vellum.reader.data.local.dao.BookDao
 import com.vellum.reader.data.local.dao.ImportedFileDao
 import com.vellum.reader.data.local.entity.ImportedFileEntity
+import com.vellum.reader.data.vault.VellumVault
 import com.vellum.reader.domain.model.Book
 import com.vellum.reader.domain.model.BookAvailability
 import com.vellum.reader.domain.model.ReaderFormat
@@ -23,6 +24,7 @@ class GutenbergDownloader(
     private val client: OkHttpClient,
     private val bookDao: BookDao,
     private val importedFileDao: ImportedFileDao,
+    private val vault: VellumVault? = null,
     private val clock: TimeProvider = TimeProvider.Default,
 ) {
     suspend fun download(
@@ -40,7 +42,8 @@ class GutenbergDownloader(
         val dir = File(context.filesDir, "books").apply { mkdirs() }
         var lastError: Exception? = null
         for ((url, format) in attempts) {
-            val target = File(dir, "${UUID.randomUUID()}.${format.extension}")
+            val target = vault?.uniqueDownloadTarget(title, format.extension)
+                ?: File(dir, "${UUID.randomUUID()}.${format.extension}")
             try {
                 client.newBuilder()
                     .followRedirects(true)

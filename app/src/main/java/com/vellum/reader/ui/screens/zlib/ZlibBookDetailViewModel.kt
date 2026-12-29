@@ -63,7 +63,8 @@ class ZlibBookDetailViewModel(
                     metadataRepository.details("zlib", parts.first, parts.second)
                 }.getOrNull()
                 if (details != null) {
-                    _state.update { it.copy(details = details, book = details.book) }
+                    // Keep the Room-backed book so locallyImported/readUrl are never overwritten.
+                    _state.update { it.copy(details = details) }
                 }
             }
             refreshLocalFile()

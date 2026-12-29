@@ -250,6 +250,7 @@ class ZlibProvider(
                 download = true,
             ),
             license = ZlibConstants.LICENSE,
+            rawJson = json.toString(),
         )
     }
 

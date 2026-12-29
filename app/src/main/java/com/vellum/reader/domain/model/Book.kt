@@ -19,6 +19,8 @@ data class Book(
     val readUrl: String? = null,
     val availability: BookAvailability = BookAvailability(),
     val license: String = "unknown",
+    /** Raw provider payload (JSON) when known, mirrored into the Vellum folder for refetching. */
+    val rawJson: String? = null,
 ) {
     companion object {
         fun stableId(source: String, sourceId: String): String = "$source:$sourceId"

@@ -23,7 +23,7 @@ fun BookDetailRoute(
     bookId: String,
     onBack: () -> Unit,
     onOpenReader: (String) -> Unit,
-    onOpenWebReader: (String, String) -> Unit,
+    onOpenWebReader: (String, String, String?) -> Unit,
     onOpenZlibLogin: () -> Unit,
 ) {
     val loaded by produceState<Pair<Boolean, Book?>>(initialValue = false to null, bookId) {
@@ -52,6 +52,7 @@ fun BookDetailRoute(
             onBack = onBack,
             onOpenReader = onOpenReader,
             onOpenWebReader = onOpenWebReader,
+            onOpenZlibLogin = onOpenZlibLogin,
         )
     }
 }

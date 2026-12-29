@@ -17,6 +17,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -27,28 +31,41 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vellum.reader.data.provider.zlib.ZlibConstants
+import com.vellum.reader.di.AppContainer
 import com.vellum.reader.ui.theme.VellumColors
+import kotlinx.coroutines.launch
 
 /**
- * In-app reader for external catalogue previews and public-domain full texts.
- * Keeps the user inside Vellum: top bar, back handling, loading bar, no browser hand-off.
+ * Provider reader for non-Z-Library catalogue previews and public-domain full texts that are not
+ * downloaded to the native reader. Keeps the user inside Vellum with a top bar, back handling,
+ * loading bar, and working Save/Like actions tied to the same book record.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun WebReaderScreen(
+    container: AppContainer,
     title: String,
     url: String,
+    bookId: String?,
     onBack: () -> Unit,
 ) {
     var webView by remember { mutableStateOf<WebView?>(null) }
     var loading by remember { mutableStateOf(true) }
+    val scope = rememberCoroutineScope()
+    val libraryRepository = container.libraryRepository
+    val savedIds by libraryRepository.observeSavedIds().collectAsStateWithLifecycle(initialValue = emptySet())
+    val likedIds by libraryRepository.observeLikedIds().collectAsStateWithLifecycle(initialValue = emptySet())
+    val saved = bookId != null && bookId in savedIds
+    val liked = bookId != null && bookId in likedIds
 
     BackHandler {
         val current = webView
@@ -86,10 +103,30 @@ fun WebReaderScreen(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = "In-app reader",
+                    text = "Provider reader",
                     style = MaterialTheme.typography.labelSmall,
                     color = VellumColors.Slate,
                 )
+            }
+            if (bookId != null) {
+                IconButton(
+                    onClick = { scope.launch { libraryRepository.setSaved(bookId, !saved) } },
+                ) {
+                    Icon(
+                        imageVector = if (saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                        contentDescription = if (saved) "Remove from library" else "Save to library",
+                        tint = if (saved) VellumColors.Gold else VellumColors.IvoryMuted,
+                    )
+                }
+                IconButton(
+                    onClick = { scope.launch { libraryRepository.setLiked(bookId, !liked) } },
+                ) {
+                    Icon(
+                        imageVector = if (liked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                        contentDescription = if (liked) "Unlike" else "Like",
+                        tint = if (liked) VellumColors.Gold else VellumColors.IvoryMuted,
+                    )
+                }
             }
         }
         if (loading) {
