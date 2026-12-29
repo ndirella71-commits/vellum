@@ -6,7 +6,7 @@ import org.jsoup.Jsoup
 object HtmlText {
     fun clean(raw: String?): String? {
         if (raw.isNullOrBlank()) return null
-        var text = raw
+        var text: String = raw
         repeat(2) {
             text = Jsoup.parse(text).text().trim()
         }

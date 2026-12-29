@@ -189,7 +189,8 @@ fun ZlibWebLoginScreen(
                                     resultMsg: Message?,
                                 ): Boolean {
                                     val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
-                                    val popup = WebView(view?.context)
+                                    val hostContext = view?.context ?: return false
+                                    val popup = WebView(hostContext)
                                     popup.settings.javaScriptEnabled = true
                                     popup.settings.domStorageEnabled = true
                                     popup.webViewClient = object : WebViewClient() {
