@@ -36,7 +36,7 @@ class TxtReaderEngine : ReaderEngine {
         val lines = text.replace("\r\n", "\n").replace('\r', '\n').split('\n')
         val heading = Regex("^(chapter|part|book|prologue|epilogue)\\b.*$", RegexOption.IGNORE_CASE)
         val chapters = mutableListOf<ReaderChapter>()
-        var currentTitle = "Beginning"
+        var currentTitle = "Text"
         val paragraphs = mutableListOf<String>()
         val buffer = StringBuilder()
 

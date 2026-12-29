@@ -99,7 +99,9 @@ class EpubReaderEngine(
                 val chapterTitle = doc.selectFirst("h1, h2, h3")?.text()?.trim()
                     ?.takeIf { it.isNotEmpty() }
                     ?: "Chapter ${chapters.size + 1}"
-                val paragraphs = extractParagraphs(doc)
+                val paragraphs = extractParagraphs(doc).let { list ->
+                    if (list.firstOrNull() == chapterTitle) list.drop(1) else list
+                }
                 if (paragraphs.isNotEmpty()) {
                     chapters += ReaderChapter(
                         id = "ch-${chapters.size}",
