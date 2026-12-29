@@ -516,7 +516,7 @@ class VellumVault(
             if (!activityFile.exists()) return@withLock
             val root = runCatching { JSONObject(activityFile.readText()) }.getOrNull() ?: return@withLock
             val bookIds = entries.map { it.book.id }.toSet()
-            fun known(id: String): Boolean = id in bookIds || database.bookDao().getById(id) != null
+            suspend fun known(id: String): Boolean = id in bookIds || database.bookDao().getById(id) != null
 
             root.optJSONArray("liked")?.let { array ->
                 for (i in 0 until array.length()) {
