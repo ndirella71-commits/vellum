@@ -140,19 +140,23 @@ class ZlibProvider(
         return link
     }
 
-    /** Zero-quota online reader URL. Uses the healthy reader host from the session. */
+    /**
+     * Zero-quota online reader URL. No login is required: z-lib.sk's own reader works
+     * anonymously, so the session is optional and reader.z-lib.sk is the final fallback.
+     */
     override suspend fun readerUrl(sha256: String): String {
-        var session = currentSession()
-        if (session.isExpired) throw ZlibAuthException()
-        if (session.readerDomain.isBlank()) {
-            val healthy = prober.probeReaderDomain()
-                ?: throw ZlibNetworkException(
-                    "The Z-Library online reader is unreachable right now. Use Download & Read instead.",
-                )
-            session = session.copy(readerDomain = healthy)
-            store.save(session)
+        val session = store.load(appUserIdProvider())
+        if (session != null && !session.isExpired && session.readerDomain.isNotBlank()) {
+            return session.readerDomain.trimEnd('/') + "/?source=" + sha256
         }
-        return session.readerDomain.trimEnd('/') + "/?source=" + sha256
+        val healthy = prober.probeReaderDomain()
+        if (healthy != null) {
+            if (session != null && !session.isExpired) {
+                store.save(session.copy(readerDomain = healthy))
+            }
+            return healthy.trimEnd('/') + "/?source=" + sha256
+        }
+        return ZlibSiteUrls.readerUrl(sha256)
     }
 
     override suspend fun coverUrl(book: Book): String? = book.coverUrl

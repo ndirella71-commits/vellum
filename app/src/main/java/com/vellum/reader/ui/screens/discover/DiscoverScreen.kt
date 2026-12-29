@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountBalance
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.AutoStories
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Science
@@ -53,6 +54,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.vellum.reader.data.provider.zlib.ZlibSiteUrls
 import com.vellum.reader.di.AppContainer
 import com.vellum.reader.domain.model.Book
 import com.vellum.reader.domain.model.Summary
@@ -75,6 +77,7 @@ fun DiscoverScreen(
     onOpenBook: (String) -> Unit,
     onOpenSummary: (String) -> Unit,
     onOpenSummaries: () -> Unit,
+    onOpenZlibSite: (String, String) -> Unit,
 ) {
     val viewModel: DiscoverViewModel = viewModel(
         factory = viewModelFactory {
@@ -211,6 +214,49 @@ fun DiscoverScreen(
                     onAction = viewModel::clearSearch,
                 )
             }
+            item {
+                GlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = VellumShapes.medium,
+                    contentPadding = PaddingValues(12.dp),
+                    onClick = {
+                        onOpenZlibSite(
+                            ZlibSiteUrls.searchUrl(state.searchedQuery),
+                            "Z-Library: ${state.searchedQuery}",
+                        )
+                    },
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.MenuBook,
+                            contentDescription = null,
+                            tint = VellumColors.Gold,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Search z-lib.sk",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = VellumColors.Ivory,
+                            )
+                            Text(
+                                text = "Open Z-Library results in-app and read without login",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = VellumColors.Slate,
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Outlined.ChevronRight,
+                            contentDescription = null,
+                            tint = VellumColors.Gold,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
             if (state.loading) {
                 item { LoadingRow() }
             }
@@ -267,6 +313,44 @@ fun DiscoverScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = VellumColors.Slate,
                             )
+                        }
+                    }
+                    item {
+                        GlassCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = VellumShapes.medium,
+                            contentPadding = PaddingValues(12.dp),
+                            onClick = { onOpenZlibSite(ZlibSiteUrls.homeUrl(), "Z-Library") },
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.MenuBook,
+                                    contentDescription = null,
+                                    tint = VellumColors.Gold,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Z-Library",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = VellumColors.Ivory,
+                                    )
+                                    Text(
+                                        text = "Browse z-lib.sk and read in-app without login",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = VellumColors.Slate,
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.Outlined.ChevronRight,
+                                    contentDescription = null,
+                                    tint = VellumColors.Gold,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
                         }
                     }
                     item {

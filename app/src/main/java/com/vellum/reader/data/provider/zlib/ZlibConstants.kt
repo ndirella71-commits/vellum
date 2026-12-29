@@ -24,6 +24,7 @@ object ZlibConstants {
 
     // Seed candidates for the runtime probe. Never treat these as live hosts.
     val PUBLIC_DOMAIN_CANDIDATES: List<String> = listOf(
+        "https://z-lib.sk",
         "https://z-library.bz",
         "https://z-library.ec",
         "https://z-lib.help",
@@ -31,6 +32,7 @@ object ZlibConstants {
         "https://z-lib.fm",
     )
     val READER_DOMAIN_CANDIDATES: List<String> = listOf(
+        "https://reader.z-lib.sk",
         "https://reader.z-library.ec",
         "https://reader.z-lib.gs",
     )
@@ -82,8 +84,9 @@ object ZlibConstants {
 
     // Webview login entry. The homepage opens a modal that WebView cannot render reliably,
     // so the direct login page is loaded first and the other hosts are fallbacks.
-    const val LOGIN_ENTRY_URL = "https://z-library.bz/login"
+    const val LOGIN_ENTRY_URL = "https://z-lib.sk/login"
     val LOGIN_ENTRY_CANDIDATES: List<String> = listOf(
+        "https://z-lib.sk/login",
         "https://z-library.bz/login",
         "https://z-library.ec/login",
         "https://z-lib.gs/login",

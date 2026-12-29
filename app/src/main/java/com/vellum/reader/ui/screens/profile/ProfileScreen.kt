@@ -60,6 +60,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.vellum.reader.BuildConfig
+import com.vellum.reader.data.provider.zlib.ZlibSiteUrls
 import com.vellum.reader.di.AppContainer
 import com.vellum.reader.ui.components.GhostButton
 import com.vellum.reader.ui.components.GlassCard
@@ -75,6 +76,7 @@ import kotlin.math.roundToInt
 fun ProfileScreen(
     container: AppContainer,
     onOpenZlibLogin: () -> Unit,
+    onOpenZlibSite: (String, String) -> Unit,
 ) {
     val context = LocalContext.current
     val viewModel: ProfileViewModel = viewModel(
@@ -280,6 +282,12 @@ fun ProfileScreen(
                     onClick = onOpenZlibLogin,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                Spacer(Modifier.height(8.dp))
+                GhostButton(
+                    text = "Browse z-lib.sk (no login)",
+                    onClick = { onOpenZlibSite(ZlibSiteUrls.homeUrl(), "Z-Library") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
             } else {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -342,6 +350,12 @@ fun ProfileScreen(
                         modifier = Modifier.weight(1f),
                     )
                 }
+                Spacer(Modifier.height(8.dp))
+                GhostButton(
+                    text = "Browse z-lib.sk",
+                    onClick = { onOpenZlibSite(ZlibSiteUrls.homeUrl(), "Z-Library") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
 

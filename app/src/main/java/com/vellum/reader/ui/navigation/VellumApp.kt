@@ -35,6 +35,7 @@ import com.vellum.reader.ui.screens.summaries.SummariesScreen
 import com.vellum.reader.ui.screens.summary.SummaryReaderScreen
 import com.vellum.reader.ui.screens.zlib.ZlibLoginScreen
 import com.vellum.reader.ui.screens.zlib.ZlibReaderScreen
+import com.vellum.reader.ui.screens.zlib.ZlibSiteScreen
 import com.vellum.reader.ui.theme.VellumColors
 
 @Composable
@@ -60,6 +61,10 @@ fun VellumApp(container: AppContainer) {
 
     fun openReader(bookId: String) {
         navController.navigate("reader/${Uri.encode(bookId)}")
+    }
+
+    fun openZlibSite(url: String, title: String) {
+        navController.navigate("zlib_site?url=${Uri.encode(url)}&title=${Uri.encode(title)}")
     }
 
     VellumBackground {
@@ -116,6 +121,7 @@ fun VellumApp(container: AppContainer) {
                         onOpenBook = ::openBook,
                         onOpenSummary = ::openSummary,
                         onOpenSummaries = { navController.navigateToTab(VellumDestination.Summaries) },
+                        onOpenZlibSite = ::openZlibSite,
                     )
                 }
                 composable(VellumDestination.Library.route) {
@@ -140,6 +146,7 @@ fun VellumApp(container: AppContainer) {
                     ProfileScreen(
                         container = container,
                         onOpenZlibLogin = { navController.navigate("zlib_login") },
+                        onOpenZlibSite = ::openZlibSite,
                     )
                 }
                 composable(
@@ -155,6 +162,7 @@ fun VellumApp(container: AppContainer) {
                         onOpenZlibLogin = { navController.navigate("zlib_login") },
                         onOpenZlibReader = { navController.navigate("zlib_reader/${Uri.encode(it)}") },
                         onOpenWebReader = ::openWebReader,
+                        onOpenZlibSite = ::openZlibSite,
                     )
                 }
                 composable(
@@ -236,6 +244,27 @@ fun VellumApp(container: AppContainer) {
                     ZlibLoginScreen(
                         container = container,
                         onDone = { navController.popBackStack() },
+                    )
+                }
+                composable(
+                    route = "zlib_site?url={url}&title={title}",
+                    arguments = listOf(
+                        navArgument("url") {
+                            type = NavType.StringType
+                            defaultValue = ""
+                        },
+                        navArgument("title") {
+                            type = NavType.StringType
+                            defaultValue = ""
+                        },
+                    ),
+                ) { entry ->
+                    val url = entry.arguments?.getString("url").orEmpty()
+                    val title = entry.arguments?.getString("title").orEmpty()
+                    ZlibSiteScreen(
+                        title = title,
+                        url = url,
+                        onBack = { navController.popBackStack() },
                     )
                 }
                 composable(

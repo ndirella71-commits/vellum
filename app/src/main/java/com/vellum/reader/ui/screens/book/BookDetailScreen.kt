@@ -48,6 +48,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.vellum.reader.data.provider.zlib.ZlibDownloadManager
+import com.vellum.reader.data.provider.zlib.ZlibSiteUrls
 import com.vellum.reader.di.AppContainer
 import com.vellum.reader.domain.model.Book
 import com.vellum.reader.ui.components.BookCover
@@ -71,6 +73,7 @@ fun BookDetailScreen(
     onOpenZlibLogin: () -> Unit,
     onOpenZlibReader: (String) -> Unit,
     onOpenWebReader: (String, String) -> Unit,
+    onOpenZlibSite: (String, String) -> Unit,
 ) {
     val viewModel: BookDetailViewModel = viewModel(
         key = "book-$bookId",
@@ -268,6 +271,10 @@ fun BookDetailScreen(
 
                 if (book.source == "zlib") {
                     val session = state.zlibSession
+                    val sourceParts = ZlibDownloadManager.splitSourceId(book.sourceId)
+                    val zlibId = sourceParts?.first.orEmpty()
+                    val zlibHash = sourceParts?.second.orEmpty()
+                    val sha256 = book.sha256
                     if (session != null && !session.isExpired) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -290,34 +297,33 @@ fun BookDetailScreen(
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Spacer(Modifier.height(10.dp))
-                    } else if (session != null && !session.isExpired) {
-                        GoldButton(
-                            text = if (state.downloading) "Preparing…" else "Download & Read",
-                            onClick = { viewModel.openOrDownload { onOpenReader(it) } },
-                            enabled = !state.downloading,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Spacer(Modifier.height(10.dp))
                     }
-                    val sha256 = book.sha256
+                    // z-lib.sk's own reader works without login; it is the default reading path.
+                    GoldButton(
+                        text = "Read online · no login",
+                        onClick = {
+                            when {
+                                !sha256.isNullOrBlank() -> onOpenZlibReader(sha256)
+                                zlibId.isNotBlank() && zlibHash.isNotBlank() ->
+                                    onOpenZlibSite(ZlibSiteUrls.bookPageUrl(zlibId, zlibHash), book.title)
+                                else -> onOpenZlibSite(ZlibSiteUrls.searchUrl(book.title), book.title)
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(10.dp))
                     if (session == null || session.isExpired) {
-                        GoldButton(
-                            text = "Sign in to Z-Library",
+                        GhostButton(
+                            text = "Sign in to download",
                             onClick = onOpenZlibLogin,
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Spacer(Modifier.height(10.dp))
-                    } else {
+                    } else if (state.localFile == null) {
                         GhostButton(
-                            text = "Online reader · zero quota",
-                            onClick = {
-                                if (sha256.isNullOrBlank()) {
-                                    viewModel.showMessage("This record has no reader hash.")
-                                } else {
-                                    onOpenZlibReader(sha256)
-                                }
-                            },
-                            enabled = !sha256.isNullOrBlank(),
+                            text = if (state.downloading) "Preparing…" else "Download & Read",
+                            onClick = { viewModel.openOrDownload { onOpenReader(it) } },
+                            enabled = !state.downloading,
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Spacer(Modifier.height(10.dp))
