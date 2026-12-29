@@ -69,7 +69,7 @@ vellum/
 - **Availability is explicit.** Every `Book` carries `metadata`, `preview`, `borrow`, `download`, `locallyImported` flags so the UI never guesses what a record can do.
 - **Offline-first.** Room is the local source of truth. Supabase is optional and disabled by default; the app compiles and runs with no account and no network.
 - **Files are not rows.** Imported ebooks are copied into `filesDir/books/` and referenced by path; Room stores only metadata and provenance.
-- **Migrations are explicit.** `VellumDatabase` exports its schema to `app/schemas/`. Every future version bump adds a `Migration` to `VellumDatabase.MIGRATIONS`; there is no destructive fallback.
+- **Migrations are explicit.** `VellumDatabase` exports its schema to `app/schemas/` (version 1 is committed at `app/schemas/com.vellum.reader.data.local.VellumDatabase/1.json`). Every future version bump adds a `Migration` to `VellumDatabase.MIGRATIONS`; there is no destructive fallback.
 
 ---
 
