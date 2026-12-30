@@ -1,4 +1,6 @@
 // Vellum — app module. Single-module Phase 0; feature modules can split out later.
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -29,7 +31,7 @@ val vellumVersionCode: Int = run {
 // Release signing key. The Vellum project key lives in app/vellum-release.p12; values can be
 // overridden in keystore.properties or via VELLUM_KEYSTORE_* environment variables.
 val keystorePropertiesFile = rootProject.file("keystore.properties")
-val keystoreProperties = java.util.Properties().apply {
+val keystoreProperties = Properties().apply {
     if (keystorePropertiesFile.exists()) {
         keystorePropertiesFile.inputStream().use { load(it) }
     }
