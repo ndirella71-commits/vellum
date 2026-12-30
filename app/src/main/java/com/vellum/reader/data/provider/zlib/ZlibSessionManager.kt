@@ -13,12 +13,16 @@ class ZlibSessionManager(
     val session: StateFlow<ZlibSession?> = _session.asStateFlow()
 
     suspend fun refresh() {
-        _session.value = store.load(appUserIdProvider())
+        val loaded = store.load(appUserIdProvider())
+        val cleaned = loaded?.let { ZlibDomains.sanitizeSession(it) }
+        if (cleaned != null && cleaned != loaded) store.save(cleaned)
+        _session.value = cleaned
     }
 
     suspend fun save(session: ZlibSession) {
-        store.save(session)
-        _session.value = session
+        val cleaned = ZlibDomains.sanitizeSession(session)
+        store.save(cleaned)
+        _session.value = cleaned
     }
 
     suspend fun signOut() {

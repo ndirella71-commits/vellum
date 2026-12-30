@@ -242,9 +242,16 @@ class ZlibProvider(
 
     // ---- internals ----
 
-    /** Returns the stored session only when it is present and not expired. */
-    private suspend fun loadSession(): ZlibSession? =
-        store.load(appUserIdProvider())?.takeIf { !it.isExpired }
+    /**
+     * Returns the stored session only when it is present and not expired. Legacy sessions saved
+     * against the clone domain z-library.bz are migrated to the official z-lib.sk host.
+     */
+    private suspend fun loadSession(): ZlibSession? {
+        val loaded = store.load(appUserIdProvider())?.takeIf { !it.isExpired } ?: return null
+        val cleaned = ZlibDomains.sanitizeSession(loaded)
+        if (cleaned != loaded) runCatching { store.save(cleaned) }
+        return cleaned
+    }
 
     private fun authHeaders(session: ZlibSession?): Map<String, String> {
         val base = mapOf(

@@ -471,3 +471,13 @@ Workflow: `.github/workflows/android.yml`
 - **Official domain:** `https://z-library.bz` removed from all public/web candidate lists; `https://z-lib.sk` is first everywhere (EAPI probe, anonymous web search, reader candidates). Challenge message updated to z-lib.sk.
 - **GlassCard** gained an optional `onLongClick` (combinedClickable) used by the new menus.
 - Version 0.14.0.
+
+### 0.14.1 — z-library.bz can no longer appear in reader / external read
+
+- **Cause:** the reader page URL comes from Z-Library's HTML (`a.reader-link`) and legacy stored sessions/read URLs could still carry the clone domain `z-library.bz` (e.g. `reader.z-library.bz` or a session saved by an older version with `publicDomain = https://z-library.bz`), so "Read externally" could open a `z-library.bz` reader page.
+- **Fix:** new `ZlibDomains.sanitizeOfficialUrl` / `sanitizeOfficialDomain` / `sanitizeSession` rewrite any `z-library.bz` / `zlib.bz` host to the official `z-lib.sk` host (`reader.z-library.bz` → `reader.z-lib.sk`).
+  - `ZlibWeb.readerUrl` / `parseDetails` / `downloadTarget` sanitize every scraped reader, download and book URL before returning it.
+  - `ZlibProvider.loadSession` and `ZlibSessionManager.refresh`/`save` migrate legacy sessions saved against the clone domain to `https://z-lib.sk` and persist the cleaned session.
+  - `WebReaderScreen` sanitizes its URL before loading, so even legacy stored `readUrl` values can never load `z-library.bz`.
+- Removed the remaining clone-domain comments from `ZlibWeb.kt`; new `ZlibDomainsTest` covers URL rewriting and session migration.
+- Version 0.14.1.

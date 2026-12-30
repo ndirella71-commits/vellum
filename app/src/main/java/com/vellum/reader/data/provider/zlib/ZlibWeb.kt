@@ -21,8 +21,9 @@ import java.util.concurrent.TimeUnit
  * Anonymous (no-login) Z-Library web access. The EAPI refuses anonymous search/downloads, but
  * the public website works without an account: its search and book pages are server-rendered
  * HTML. This client solves the site's lightweight browser checks natively (the z-lib.help
- * SHA-1 proof-of-work and the z-library.bz jhash challenge) with cookies kept in memory, then
+ * SHA-1 proof-of-work and the legacy jhash challenge) with cookies kept in memory, then
  * scrapes search results, book details, the "Read Online" reader link and the download link.
+ * Any clone-domain link is rewritten to the official z-lib.sk host before use.
  *
  * No WebView, no embedded browser: plain OkHttp + Jsoup, exactly like the catalogue providers.
  */
@@ -60,6 +61,7 @@ class ZlibWeb(
         val html = fetchFromAnyDomain(domains, "/book/$hash")?.body ?: return@withContext null
         val url = Jsoup.parse(html).selectFirst("a.reader-link")?.attr("href")
             ?.takeIf { it.startsWith("http") }
+            ?.let { ZlibDomains.sanitizeOfficialUrl(it) }
         if (url != null) readerCache[hash] = url
         url
     }
@@ -70,8 +72,9 @@ class ZlibWeb(
             val page = fetchFromAnyDomain(domains, "/book/$hash") ?: return@withContext null
             val dlPath = Jsoup.parse(page.body).selectFirst("a.dlButton")?.attr("href")
                 ?.takeIf { it.isNotBlank() } ?: return@withContext null
-            val base = workingDomain ?: page.domain
-            val url = if (dlPath.startsWith("http")) dlPath else base.trimEnd('/') + "/" + dlPath.trimStart('/')
+            val base = ZlibDomains.sanitizeOfficialDomain(workingDomain ?: page.domain)
+            val rawUrl = if (dlPath.startsWith("http")) dlPath else base.trimEnd('/') + "/" + dlPath.trimStart('/')
+            val url = ZlibDomains.sanitizeOfficialUrl(rawUrl)
             val host = hostOf(url)
             val cookie = cookieHeader(host).takeIf { it.isNotBlank() }
             val headers = buildMap {
@@ -222,7 +225,7 @@ class ZlibWeb(
         jar["c_time"] = "0.5"
     }
 
-    /** z-library.bz: compute get_jhash(code) and set __jhash_ / __jua_ cookies. */
+    /** Legacy jhash challenge: compute get_jhash(code) and set __jhash_ / __jua_ cookies. */
     private fun solveJhash(host: String) {
         val jar = cookies.getOrPut(host) { mutableMapOf() }
         val jsCookie = jar["__js_p_"] ?: return
@@ -332,6 +335,7 @@ class ZlibWeb(
             img.attr("src").ifBlank { img.attr("data-src") }.takeIf { it.startsWith("http") }
         } ?: doc.selectFirst("meta[property=og:image]")?.attr("content")?.takeIf { it.startsWith("http") }
         val readerUrl = doc.selectFirst("a.reader-link")?.attr("href")?.trim()?.takeIf { it.startsWith("http") }
+            ?.let { ZlibDomains.sanitizeOfficialUrl(it) }
         val dlButton = doc.selectFirst("a.dlButton")
         val downloadPath = dlButton?.attr("href")?.trim().orEmpty()
         val extension = dlButton?.selectFirst(".book-property__extension")?.text()?.trim()?.lowercase().orEmpty()

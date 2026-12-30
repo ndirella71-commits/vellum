@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vellum.reader.data.provider.zlib.ZlibConstants
+import com.vellum.reader.data.provider.zlib.ZlibDomains
 import com.vellum.reader.di.AppContainer
 import com.vellum.reader.domain.model.Bookmark
 import com.vellum.reader.ui.theme.VellumColors
@@ -76,6 +77,8 @@ fun WebReaderScreen(
     bookId: String?,
     onBack: () -> Unit,
 ) {
+    // Never load a clone domain: legacy links to z-library.bz are rewritten to z-lib.sk.
+    val safeUrl = remember(url) { ZlibDomains.sanitizeOfficialUrl(url) }
     var webView by remember { mutableStateOf<WebView?>(null) }
     var loading by remember { mutableStateOf(true) }
     var showBookmarks by remember { mutableStateOf(false) }
@@ -246,7 +249,7 @@ fun WebReaderScreen(
                             }
                         }
                     }
-                    loadUrl(url)
+                    loadUrl(safeUrl)
                     webView = this
                 }
             },
