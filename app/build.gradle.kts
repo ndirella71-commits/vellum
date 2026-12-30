@@ -11,6 +11,33 @@ plugins {
 val supabaseUrl: String = providers.gradleProperty("VELLUM_SUPABASE_URL").orElse("").get()
 val supabaseAnonKey: String = providers.gradleProperty("VELLUM_SUPABASE_ANON_KEY").orElse("").get()
 
+// Vellum version scheme: <version number>.<commit>.<attempt>, e.g. 1.0.38.1.
+// Variables live in gradle.properties so every build uses the same numbering.
+val vellumVersionNumber: String = providers.gradleProperty("vellum.version.number").orElse("1.0").get()
+val vellumVersionCommit: String = providers.gradleProperty("vellum.version.commit").orElse("38").get()
+val vellumVersionAttempt: String = providers.gradleProperty("vellum.version.attempt").orElse("1").get()
+val vellumVersionName = "$vellumVersionNumber.$vellumVersionCommit.$vellumVersionAttempt"
+val vellumVersionParts = vellumVersionNumber.split(".")
+val vellumVersionCode: Int = run {
+    val major = vellumVersionParts.getOrNull(0)?.toIntOrNull() ?: 1
+    val minor = vellumVersionParts.getOrNull(1)?.toIntOrNull() ?: 0
+    val commit = vellumVersionCommit.toIntOrNull() ?: 0
+    val attempt = vellumVersionAttempt.toIntOrNull() ?: 0
+    major * 1_000_000 + minor * 10_000 + commit * 100 + attempt
+}
+
+// Release signing key. The Vellum project key lives in app/vellum-release.p12; values can be
+// overridden in keystore.properties or via VELLUM_KEYSTORE_* environment variables.
+val keystorePropertiesFile = rootProject.file("keystore.properties")
+val keystoreProperties = java.util.Properties().apply {
+    if (keystorePropertiesFile.exists()) {
+        keystorePropertiesFile.inputStream().use { load(it) }
+    }
+}
+fun signingValue(key: String, default: String): String =
+    System.getenv("VELLUM_KEYSTORE_${key.uppercase()}") ?: keystoreProperties.getProperty(key) ?: default
+val releaseStoreFile = rootProject.file(signingValue("storeFile", "app/vellum-release.p12"))
+
 android {
     namespace = "com.vellum.reader"
     compileSdk = 35
@@ -19,16 +46,32 @@ android {
         applicationId = "com.vellum.reader"
         minSdk = 29
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.15.0"
+        versionCode = vellumVersionCode
+        versionName = vellumVersionName
 
         buildConfigField("String", "SUPABASE_URL", "\"$supabaseUrl\"")
         buildConfigField("String", "SUPABASE_ANON_KEY", "\"$supabaseAnonKey\"")
+        buildConfigField("String", "VELLUM_VERSION_NUMBER", "\"$vellumVersionNumber\"")
+        buildConfigField("String", "VELLUM_VERSION_COMMIT", "\"$vellumVersionCommit\"")
+        buildConfigField("String", "VELLUM_VERSION_ATTEMPT", "\"$vellumVersionAttempt\"")
+    }
+
+    signingConfigs {
+        create("release") {
+            if (releaseStoreFile.exists()) {
+                storeFile = releaseStoreFile
+                storePassword = signingValue("storePassword", "vellum-release-2026")
+                keyAlias = signingValue("keyAlias", "vellum")
+                keyPassword = signingValue("keyPassword", "vellum-release-2026")
+                storeType = signingValue("storeType", "PKCS12")
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",

@@ -1,8 +1,12 @@
 # Vellum — Premium Digital Book Reader
 
-Vellum is an Android reading application built around a deep ink / midnight navy palette, champagne gold and warm ivory accents, Playfair Display headings and Manrope body copy.
+Vellum is an Android reading application with a deep ink / midnight navy palette, champagne gold and warm ivory accents, and a selectable open-license app font (Inter by default; ten free fonts available under Profile → Preferences → Font).
 
-**Phases 0–3 are implemented:** foundation + CI, the six reference screens with working interactions, the book ecosystem (Google Books, Open Library, Internet Archive, Z-Library), and the reading engine (EPUB, PDF, TXT, CBZ) with a fully native Z-Library flow (no WebView anywhere).
+**Current release: 1.0.38.1** (Version number 1.0 · Commit 38 · Attempt 1) — see [CHANGELOG.md](CHANGELOG.md) for the full release notes.
+
+**Only Phases 0–3 are complete. Phase 4, Phase 5, Phase 6 and anything after are not started yet — they are future work.**
+
+**Phases 0–3 are implemented:** foundation + CI, the six reference screens with working interactions, the book ecosystem (Z-Library, LibGen, Project Gutenberg, Google Books, Open Library, Internet Archive), and the reading engine (EPUB, PDF, TXT, CBZ) with a fully native Z-Library flow, anonymous free-provider fallback, the persistent Vellum folder, and the native reader (pagination, themes, bookmarks, zoom, auto-hiding chrome).
 
 ---
 
@@ -314,17 +318,80 @@ Workflow: `.github/workflows/android.yml`
 
 ---
 
-## 13. Roadmap
+## 13. Phases — status and updates
 
-| Phase | Scope |
-|---|---|
-| **0 (done)** | Foundation, design system, Room, providers, Supabase scaffolding, file import, Z-Library scaffolding, CI APK |
-| **1 (done)** | Six reference screens with real navigation and interactions |
-| **2 (done)** | Google Books, Open Library, Internet Archive connectors; search UI; Z-Library search/download/reader wiring |
-| **3 (done)** | EPUB/PDF/TXT/CBZ reading engine, paper textures, page curvature, typography controls, native Z-Library reader path (download → native reader) |
-| 4 | Personalised, continuously expanding summary library |
-| 5 | Accounts, sync, likes, bookmarks, collections, recommendations |
-| 6 | Performance, animations, accessibility, testing, release APK |
+> **Status: only Phases 0–3 are complete. Phase 4 and above are not started yet — they are planned future work.**
+
+| Phase | Status | Scope |
+|---|---|---|
+| **0** | **Done** | Foundation, design system, Room, providers, Supabase scaffolding, file import, Z-Library scaffolding, CI APK |
+| **1** | **Done** | Six reference screens with real navigation and interactions |
+| **2** | **Done** | Free book ecosystem: Z-Library (primary), LibGen, Project Gutenberg, Google Books, Open Library, Internet Archive; native search, details, multi-provider sources |
+| **3** | **Done** | Native EPUB/PDF/TXT/CBZ reading engine, paper textures, page curvature, typography controls, bookmarks, zoom, auto-hiding chrome, Vellum folder persistence |
+| **4** | **Not started** | Personalised, continuously expanding summary library |
+| **5** | **Not started** | Accounts, sync, likes, bookmarks, collections, recommendations |
+| **6** | **Not started** | Performance, animations, accessibility, testing, final release hardening |
+
+### Phase 0 — Foundation & CI (done)
+
+- Kotlin 2.0.21, Jetpack Compose (BOM 2024.12.01), Material3 custom theme, AGP 8.7.3, Gradle 8.9, minSdk 29 / targetSdk 35.
+- Room (KSP) database v4 with explicit migrations 1→2→3→4 (summaries, `books.readUrl`, `bookmarks`), WorkManager, Navigation Compose, MVVM + repositories, Coroutines/Flow, OkHttp, Jsoup, Coil.
+- Manual DI in `AppContainer`, Supabase scaffolding (optional, disabled by default; Z-Library credentials never leave the device), SAF file import, CI workflow (tests + APK + artifacts + Room schema).
+
+### Phase 1 — Six reference screens (done)
+
+- **Home**: greeting, Continue Reading card, Your Library row, Reading Streak, recommended summary; long-press on Continue Reading (Remove from Continue Reading, Mark as finished, Remove from library).
+- **Discover**: search across providers (Z-Library first), For You / Trending / Genres / Authors / Hidden modes, curated collection, trending, genre grid, recent searches under the search bar with Clear, Load more.
+- **Library**: filters, stats, collections, Recently Added list, per-book delete icon, long-press menu (Open, Favourite, Bookmark, Share, Delete from library & device), reading goal.
+- **Summaries**: vertical book pager + horizontal section pager, like/save/share, Explore author, Read Full Book, stable ordering, one-book-per-swipe fling, tab re-press refreshes the feed.
+- **Summary reader** and **Profile**: reading stats, daily goal, appearance (Light / Dark / Midnight / System), font picker (10 open-license fonts), custom reading-reminder time, Z-Library connection, Supabase account, Vellum folder info, Remove all data.
+- Tab re-press resets/refreshes the active tab (Discover returns to the main feed, Summaries refreshes, Library resets filter, Home/Profile scroll to top).
+
+### Phase 2 — Free book ecosystem (done)
+
+- **Z-Library (primary)**: native Compose login/search/details/download with EAPI; anonymous HTML fallback (`ZlibWeb`: native OkHttp + Jsoup challenge solver for z-lib.help SHA-1 proof-of-work; no WebView) so search, details and read work without an account; local anonymous quota 5 downloads/day; official `z-lib.sk` first everywhere and clone domains rewritten to it.
+- **LibGen** (`LibGenProvider`): HTML index search and `/get.php?md5=` downloads.
+- **Project Gutenberg** (`GutenbergSearch`): catalogue search and EPUB/TXT downloads.
+- **Internet Archive**, **Open Library**, **Google Books**: catalogue connectors and open-file downloads.
+- **Multi-provider Sources**: book detail lists Z-Library, LibGen, Project Gutenberg and Internet Archive with Read + Download, or Open when that provider's copy is downloaded; Z-Library-first resolution for other sources.
+- **Reading without downloading**: Z-Library online reader opens inside Vellum's minted `WebReaderScreen` (Save, Like, page bookmarks); LibGen/Gutenberg quick-read into the native reader; downloaded books always open in the native reader.
+- **Vellum folder** (`/storage/emulated/0/Vellum`): `library.json`, `activity.json`, `raw/<bookId>.json` and downloaded books in the folder root; restore on reinstall/data clear; first-run storage permission prompt and Z-Library connect prompt.
+
+### Phase 3 — Native reading engine (done)
+
+- EPUB, PDF, TXT, CBZ readers; CBR/MOBI import but report unsupported for in-app reading.
+- Line-accurate pagination with `TextMeasurer`; justified serif/sans body; four reader themes (Ink/Paper/Sepia/Midnight), paper textures, page curvature, typography controls.
+- Page controls (Prev / Page X/Y jump dialog / Next / Bookmark / Bookmarks sheet), bookmarks persisted in Room.
+- Unified chrome across text and PDF/CBZ readers, auto-hiding after ~3.5 s with single-tap toggle and fixed page layout (no reflow when chrome hides).
+- Pinch zoom + `− 100% +` zoom meter; PDF/CBZ zoom 1×–4× with pan.
+- Reader keeps its own Serif/Sans toggle (`ReaderSerifFamily`/`ReaderSansFamily`); the app-wide font preference applies to the rest of the app.
+
+### Phase 4 — Personalised summaries (not started)
+
+Planned: a personalised, continuously expanding summary library driven by the user's reading interests, saved books and activity.
+
+### Phase 5 — Accounts & sync (not started)
+
+Planned: accounts, cloud sync (activity, read/completed/saves/likes/bookmarks/collections), recommendations. Server sync is intentionally deferred; today everything is local/encrypted on-device and in the Vellum folder.
+
+### Phase 6 — Polish & release hardening (not started)
+
+Planned: performance, animations, accessibility, broader testing, final release hardening.
+
+---
+
+## 13b. Versioning, signing and releases
+
+- Version scheme: **`<version number>.<commit>.<attempt>`** — e.g. Version 1.0, Commit 38, Attempt 1 → **`1.0.38.1`**.
+- Variables live in `gradle.properties`:
+  ```properties
+  vellum.version.number=1.0
+  vellum.version.commit=38
+  vellum.version.attempt=1
+  ```
+  `app/build.gradle.kts` derives `versionName = 1.0.38.1` and a monotonic `versionCode = major*1,000,000 + minor*10,000 + commit*100 + attempt` (1,003,801 for this release), and exposes `VELLUM_VERSION_NUMBER`, `VELLUM_VERSION_COMMIT`, `VELLUM_VERSION_ATTEMPT` as `BuildConfig` fields.
+- **Signed release build:** `keystore.properties` + `app/vellum-release.p12` (PKCS12, alias `vellum`) configure `signingConfigs.release`; CI builds `assembleRelease` and uploads the signed `vellum-release-apk` artifact alongside `vellum-debug-apk`. The committed key is the Vellum project release key for this open-source app — replace it with your own key for production distribution.
+- Public releases are published on GitHub Releases with the version tag (e.g. `v1.0.38.1`), the changelog from `CHANGELOG.md`, and the signed APK attached.
 
 ---
 
@@ -489,3 +556,7 @@ Workflow: `.github/workflows/android.yml`
   - `VellumTheme` now takes `font: VellumFont`, applies it via `VellumFonts`, rebuilds `vellumTypography()` and re-keys the tree so every screen and component updates immediately. The reader engine keeps its own Serif/Sans toggle (`ReaderSerifFamily` / `ReaderSansFamily`). Choice persists in `user_preferences` (`app_font`).
 - **First-run "Connect Z-Library" prompt.** After storage access is granted on a fresh install (and no Z-Library session exists yet), Vellum shows a simple dialog explaining that Z-Library powers search, book details, reading and downloads, with **Connect Z-Library** (opens native login) and **No thanks** (skip; search and the free daily allowance still work without an account). Shown once; skipped/marked done in `vellum_identity` prefs; auto-dismissed if a session already exists.
 - Version 0.15.0.
+
+### 1.0.38.1 — Public Release #38 (Version 1.0 · Commit 38 · Attempt 1)
+
+First public signed release under the `<version number>.<commit>.<attempt>` scheme. Consolidates all Phase 0–3 work: native reader with zoom and auto-hiding stable chrome, Z-Library primary + anonymous fallback, LibGen/Gutenberg/Internet Archive multi-provider sources, Vellum folder persistence, delete/long-press menus, 10-font picker, first-run Z-Library prompt, signed release build and public changelog. Only Phases 0–3 are complete; Phase 4 and above are not started yet. Full notes: [CHANGELOG.md](CHANGELOG.md).
