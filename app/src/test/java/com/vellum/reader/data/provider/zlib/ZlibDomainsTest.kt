@@ -20,7 +20,7 @@ class ZlibDomainsTest {
             ZlibDomains.sanitizeOfficialUrl("https://www.z-library.bz/book/1/x"),
         )
         assertEquals(
-            "https://z-lib.help/read/abc",
+            "https://reader.z-lib.help/read/abc",
             ZlibDomains.sanitizeOfficialUrl("https://reader.z-lib.help/read/abc"),
         )
         assertEquals("", ZlibDomains.sanitizeOfficialUrl(""))
