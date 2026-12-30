@@ -1,6 +1,7 @@
 package com.vellum.reader.ui.navigation
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -19,6 +20,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -54,6 +57,7 @@ import com.vellum.reader.ui.screens.summaries.SummariesScreen
 import com.vellum.reader.ui.screens.summary.SummaryReaderScreen
 import com.vellum.reader.ui.screens.zlib.ZlibLoginScreen
 import com.vellum.reader.ui.theme.VellumColors
+import kotlinx.coroutines.delay
 
 @Composable
 fun VellumApp(container: AppContainer) {
@@ -123,6 +127,36 @@ fun VellumApp(container: AppContainer) {
                 }
         } else {
             storagePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        }
+    }
+
+    // First-run prompt (after storage access is granted): connect Z-Library or skip with "No thanks".
+    val zlibSession by container.zlibSessionManager.session.collectAsState()
+    val promptPrefs = remember {
+        context.getSharedPreferences("vellum_identity", Context.MODE_PRIVATE)
+    }
+    var showZlibPrompt by remember { mutableStateOf(false) }
+    fun markZlibPromptShown() {
+        promptPrefs.edit().putBoolean("zlib_connect_prompt_shown", true).apply()
+        showZlibPrompt = false
+    }
+    LaunchedEffect(hasVaultAccess, zlibSession, storageDialogDismissed) {
+        if (!hasVaultAccess) {
+            showZlibPrompt = false
+            return@LaunchedEffect
+        }
+        if (zlibSession != null) {
+            promptPrefs.edit().putBoolean("zlib_connect_prompt_shown", true).apply()
+            showZlibPrompt = false
+            return@LaunchedEffect
+        }
+        if (!promptPrefs.getBoolean("zlib_connect_prompt_shown", false)) {
+            delay(500)
+            if (container.zlibSessionManager.session.value == null &&
+                !promptPrefs.getBoolean("zlib_connect_prompt_shown", false)
+            ) {
+                showZlibPrompt = true
+            }
         }
     }
 
@@ -352,6 +386,40 @@ fun VellumApp(container: AppContainer) {
             dismissButton = {
                 TextButton(onClick = { storageDialogDismissed = true }) {
                     Text("Not now", color = VellumColors.Slate)
+                }
+            },
+        )
+    } else if (showZlibPrompt) {
+        AlertDialog(
+            onDismissRequest = { markZlibPromptShown() },
+            containerColor = VellumColors.SurfaceElevated,
+            title = {
+                Text(
+                    text = "Connect Z-Library",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = VellumColors.Ivory,
+                )
+            },
+            text = {
+                Text(
+                    text = "Vellum uses Z-Library for almost everything — search, book details, reading and downloads. Connect your free account for the huge library and your personal daily quota. You can also skip and still search and use the free daily downloads without an account.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = VellumColors.IvoryMuted,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        markZlibPromptShown()
+                        navController.navigate("zlib_login")
+                    },
+                ) {
+                    Text("Connect Z-Library", color = VellumColors.Gold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { markZlibPromptShown() }) {
+                    Text("No thanks", color = VellumColors.Slate)
                 }
             },
         )

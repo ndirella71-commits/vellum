@@ -127,6 +127,13 @@ class ProfileViewModel(
         }
     }
 
+    fun setAppFont(key: String) {
+        viewModelScope.launch {
+            preferencesRepository.setAppFont(key)
+            message.value = "App font updated."
+        }
+    }
+
     fun setAppearance(key: String) {
         viewModelScope.launch {
             preferencesRepository.setTheme(key)

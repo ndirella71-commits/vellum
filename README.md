@@ -481,3 +481,11 @@ Workflow: `.github/workflows/android.yml`
   - `WebReaderScreen` sanitizes its URL before loading, so even legacy stored `readUrl` values can never load `z-library.bz`.
 - Removed the remaining clone-domain comments from `ZlibWeb.kt`; new `ZlibDomainsTest` covers URL rewriting and session migration.
 - Version 0.14.1.
+
+### 0.15.0 — font picker (10 open-license fonts) and first-run Z-Library prompt
+
+- **Profile → Preferences → Font.** New `VellumFont` picker with ten free, open-license sans/UI fonts bundled in `res/font` (variable TTFs registered with weight variation settings; Lato as static Light/Regular/Bold):
+  - **Inter** (default, SIL OFL), **Roboto** (Apache 2.0), **Arimo · Arial-like** (Apache 2.0), **Open Sans** (SIL OFL), **Lato** (SIL OFL), **Nunito Sans** (SIL OFL), **Work Sans** (SIL OFL), **Source Sans 3** (SIL OFL), **Noto Sans** (SIL OFL), **IBM Plex Sans** (SIL OFL).
+  - `VellumTheme` now takes `font: VellumFont`, applies it via `VellumFonts`, rebuilds `vellumTypography()` and re-keys the tree so every screen and component updates immediately. The reader engine keeps its own Serif/Sans toggle (`ReaderSerifFamily` / `ReaderSansFamily`). Choice persists in `user_preferences` (`app_font`).
+- **First-run "Connect Z-Library" prompt.** After storage access is granted on a fresh install (and no Z-Library session exists yet), Vellum shows a simple dialog explaining that Z-Library powers search, book details, reading and downloads, with **Connect Z-Library** (opens native login) and **No thanks** (skip; search and the free daily allowance still work without an account). Shown once; skipped/marked done in `vellum_identity` prefs; auto-dismissed if a session already exists.
+- Version 0.15.0.

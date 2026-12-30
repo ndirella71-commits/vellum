@@ -98,8 +98,8 @@ import com.vellum.reader.domain.model.Bookmark
 import com.vellum.reader.domain.model.ReaderFont
 import com.vellum.reader.domain.model.ReaderFormat
 import com.vellum.reader.ui.components.GhostButton
-import com.vellum.reader.ui.theme.ManropeFamily
-import com.vellum.reader.ui.theme.PlayfairFamily
+import com.vellum.reader.ui.theme.ReaderSansFamily
+import com.vellum.reader.ui.theme.ReaderSerifFamily
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -290,7 +290,7 @@ private fun TextReaderScreen(
             }
         }
     }
-    val family = if (settings.fontFamily == ReaderFont.Serif) PlayfairFamily else ManropeFamily
+    val family = if (settings.fontFamily == ReaderFont.Serif) ReaderSerifFamily else ReaderSansFamily
     // Rebuilt every composition so a theme change can never leave a stale text colour behind.
     val zoomedFontSize = settings.fontSize * appliedZoom
     val bodyStyle = TextStyle(

@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import com.vellum.reader.domain.model.UserPreferences
 import com.vellum.reader.ui.navigation.VellumApp
 import com.vellum.reader.ui.theme.VellumAppearance
+import com.vellum.reader.ui.theme.VellumFont
 import com.vellum.reader.ui.theme.VellumTheme
 
 class MainActivity : ComponentActivity() {
@@ -19,7 +20,10 @@ class MainActivity : ComponentActivity() {
         setContent {
             val preferences by container.preferencesRepository.observe()
                 .collectAsState(initial = UserPreferences())
-            VellumTheme(appearance = VellumAppearance.fromKey(preferences.theme)) {
+            VellumTheme(
+                appearance = VellumAppearance.fromKey(preferences.theme),
+                font = VellumFont.fromKey(preferences.appFont),
+            ) {
                 VellumApp(container)
             }
         }

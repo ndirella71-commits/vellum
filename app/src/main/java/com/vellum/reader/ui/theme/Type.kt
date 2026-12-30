@@ -9,8 +9,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.vellum.reader.R
 
-/** Playfair Display for literary headings; Manrope for clean body copy. */
-val PlayfairFamily = FontFamily(
+/** Reading-engine serif/sans fonts (reader's own Serif/Sans toggle). */
+val ReaderSerifFamily = FontFamily(
     Font(R.font.playfair_display, FontWeight.Normal),
     Font(R.font.playfair_display, FontWeight.Medium),
     Font(R.font.playfair_display, FontWeight.SemiBold),
@@ -18,14 +18,22 @@ val PlayfairFamily = FontFamily(
     Font(R.font.playfair_display_italic, FontWeight.Normal, FontStyle.Italic),
 )
 
-val ManropeFamily = FontFamily(
+val ReaderSansFamily = FontFamily(
     Font(R.font.manrope, FontWeight.Normal),
     Font(R.font.manrope, FontWeight.Medium),
     Font(R.font.manrope, FontWeight.SemiBold),
     Font(R.font.manrope, FontWeight.Bold),
 )
 
-val VellumTypography = Typography(
+/**
+ * App-wide font families. These follow the user's Profile → Font preference (via [VellumFonts])
+ * so every screen's typography changes when a different open-license font is chosen.
+ */
+val PlayfairFamily: FontFamily get() = VellumFonts.heading
+val ManropeFamily: FontFamily get() = VellumFonts.body
+
+/** Builds the Material3 typography with the currently selected app font. */
+fun vellumTypography(): Typography = Typography(
     displayLarge = TextStyle(
         fontFamily = PlayfairFamily,
         fontWeight = FontWeight.Medium,

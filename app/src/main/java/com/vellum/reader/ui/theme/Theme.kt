@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.Color
 @Composable
 fun VellumTheme(
     appearance: VellumAppearance = VellumAppearance.Midnight,
+    font: VellumFont = VellumFont.Default,
     content: @Composable () -> Unit,
 ) {
     val systemDark = isSystemInDarkTheme()
@@ -22,6 +23,7 @@ fun VellumTheme(
         else -> DarkPalette
     }
     VellumColors.apply(palette)
+    VellumFonts.apply(font)
     val scheme = if (useLight) {
         lightColorScheme(
             primary = palette.gold,
@@ -73,10 +75,10 @@ fun VellumTheme(
     }
     MaterialTheme(
         colorScheme = scheme,
-        typography = VellumTypography,
+        typography = vellumTypography(),
         shapes = VellumShapes,
     ) {
-        // Re-key on the resolved palette so every screen re-reads VellumColors on a theme change.
-        key(palette) { content() }
+        // Re-key on the resolved palette/font so every screen re-reads colours and typography.
+        key(palette, font) { content() }
     }
 }

@@ -49,6 +49,7 @@ data class Summary(
 
 data class UserPreferences(
     val theme: String = "midnight",
+    val appFont: String = "inter",
     val fontScale: Float = 1f,
     val dailyGoalMinutes: Int = 30,
     val dailyGoalBooks: Int = 24,

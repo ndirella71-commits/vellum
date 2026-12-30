@@ -10,6 +10,7 @@ interface PreferencesRepository {
     fun observe(): Flow<UserPreferences>
     fun observeLikedSummaryIds(): Flow<Set<String>>
     suspend fun setTheme(theme: String)
+    suspend fun setAppFont(key: String)
     suspend fun setFontScale(scale: Float)
     suspend fun setDailyGoalMinutes(minutes: Int)
     suspend fun setDailyGoalBooks(books: Int)
@@ -27,6 +28,7 @@ class DefaultPreferencesRepository(
             val map = rows.associate { it.key to it.value }
             UserPreferences(
                 theme = map[KEY_THEME] ?: "midnight",
+                appFont = map[KEY_APP_FONT] ?: "inter",
                 fontScale = map[KEY_FONT_SCALE]?.toFloatOrNull() ?: 1f,
                 dailyGoalMinutes = map[KEY_DAILY_GOAL_MINUTES]?.toIntOrNull() ?: 30,
                 dailyGoalBooks = map[KEY_DAILY_GOAL_BOOKS]?.toIntOrNull() ?: 24,
@@ -37,6 +39,8 @@ class DefaultPreferencesRepository(
         }
 
     override suspend fun setTheme(theme: String) = put(KEY_THEME, theme)
+
+    override suspend fun setAppFont(key: String) = put(KEY_APP_FONT, key)
 
     override suspend fun setFontScale(scale: Float) = put(KEY_FONT_SCALE, scale.toString())
 
@@ -67,6 +71,7 @@ class DefaultPreferencesRepository(
 
     companion object {
         const val KEY_THEME = "theme"
+        const val KEY_APP_FONT = "app_font"
         const val KEY_FONT_SCALE = "font_scale"
         const val KEY_DAILY_GOAL_MINUTES = "daily_goal_minutes"
         const val KEY_DAILY_GOAL_BOOKS = "daily_goal_books"

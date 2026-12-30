@@ -25,6 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.FontDownload
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.Palette
@@ -74,6 +75,7 @@ import com.vellum.reader.ui.components.SectionHeader
 import com.vellum.reader.ui.theme.PlayfairFamily
 import com.vellum.reader.ui.theme.VellumAppearance
 import com.vellum.reader.ui.theme.VellumColors
+import com.vellum.reader.ui.theme.VellumFont
 import com.vellum.reader.ui.theme.VellumSpacing
 import kotlin.math.roundToInt
 
@@ -110,6 +112,7 @@ fun ProfileScreen(
     var showDomainDialog by remember { mutableStateOf(false) }
     var showRemoveAllDialog by remember { mutableStateOf(false) }
     var showAppearanceDialog by remember { mutableStateOf(false) }
+    var showFontDialog by remember { mutableStateOf(false) }
     var showReminderDialog by remember { mutableStateOf(false) }
     var reminderHourInput by remember { mutableStateOf("20") }
     var reminderMinuteInput by remember { mutableStateOf("00") }
@@ -220,6 +223,12 @@ fun ProfileScreen(
                 title = "Appearance",
                 trailing = VellumAppearance.fromKey(state.preferences.theme).label,
                 onClick = { showAppearanceDialog = true },
+            )
+            SettingRow(
+                icon = Icons.Outlined.FontDownload,
+                title = "Font",
+                trailing = VellumFont.fromKey(state.preferences.appFont).label,
+                onClick = { showFontDialog = true },
             )
             SettingRow(
                 icon = Icons.Outlined.Schedule,
@@ -624,6 +633,77 @@ fun ProfileScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showAppearanceDialog = false }) {
+                    Text("Close", color = VellumColors.Gold)
+                }
+            },
+        )
+    }
+
+    if (showFontDialog) {
+        val currentFont = VellumFont.fromKey(state.preferences.appFont)
+        AlertDialog(
+            onDismissRequest = { showFontDialog = false },
+            containerColor = VellumColors.SurfaceElevated,
+            title = {
+                Text("Font", style = MaterialTheme.typography.titleLarge, color = VellumColors.Ivory)
+            },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = "Free open-license fonts bundled with Vellum. The chosen font applies across the app.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = VellumColors.IvoryMuted,
+                        modifier = Modifier.padding(bottom = 6.dp),
+                    )
+                    VellumFont.entries.forEach { option ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    viewModel.setAppFont(option.key)
+                                    showFontDialog = false
+                                }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            RadioButton(
+                                selected = currentFont == option,
+                                onClick = {
+                                    viewModel.setAppFont(option.key)
+                                    showFontDialog = false
+                                },
+                                colors = RadioButtonDefaults.colors(
+                                    selectedColor = VellumColors.Gold,
+                                    unselectedColor = VellumColors.Slate,
+                                ),
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = option.label,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = VellumColors.Ivory,
+                                )
+                                Text(
+                                    text = option.license,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = VellumColors.Slate,
+                                )
+                            }
+                            Text(
+                                text = "Aa",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = VellumColors.IvoryMuted,
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showFontDialog = false }) {
                     Text("Close", color = VellumColors.Gold)
                 }
             },
